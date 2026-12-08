@@ -19,14 +19,6 @@
           <button class="nav-btn" type="submit">Salir</button>
         </form>
       {% endif %}
-      {% if is_admin %}
-        <a class="nav-btn" href="{{ url_for('admin_panel') }}">Admin</a>
-        <form class="inline-form" method="post" action="{{ url_for('admin_logout') }}">
-          <button class="nav-btn" type="submit">Salir Admin</button>
-        </form>
-      {% else %}
-        <a class="nav-btn" href="{{ url_for('admin_login') }}">Admin</a>
-      {% endif %}
     </nav>
   </header>
 
