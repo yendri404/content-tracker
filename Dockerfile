@@ -7,10 +7,16 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
 COPY . .
 
-ENV DATA_DIR=/app/data \
+ENV SECRET_KEY=change-this-secret-key \
+    ADMIN_MASTER_PASSWORD=change-this-master-password \
+    DATA_DIR=/app/data \
+    MAX_UPLOAD_MB=100 \
     PORT=5000 \
+    FLASK_DEBUG=0 \
     PYTHONUNBUFFERED=1
 
+# Pass your .env file at runtime:
+#   docker run -d -p 5000:5000 --env-file .env -v content_tracker_data:/app/data content-tracker
 VOLUME ["/app/data"]
 EXPOSE 5000
 

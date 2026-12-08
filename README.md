@@ -35,14 +35,21 @@ Open `http://127.0.0.1:5000/admin` first to create your `supervisor` and `creado
 
 ## Single-Container Deployment (Docker)
 
-All persistent state (SQLite DB + uploaded media) lives under `/app/data`, so a single mounted volume is all you need:
+All persistent state (SQLite DB + uploaded media) lives under `/app/data`, so a single mounted volume is all you need.
 
+**Option 1 — Docker Compose (links `.env` automatically):**
+```bash
+docker compose up -d --build
+```
+
+**Option 2 — Plain Docker with `--env-file .env`:**
 ```bash
 docker build -t content-tracker .
 docker run -d \
   -p 5000:5000 \
+  --env-file .env \
+  -e DATA_DIR=/app/data \
+  -e FLASK_DEBUG=0 \
   -v content_tracker_data:/app/data \
-  -e SECRET_KEY="your-random-secret" \
-  -e ADMIN_MASTER_PASSWORD="your-master-password" \
   content-tracker
 ```
