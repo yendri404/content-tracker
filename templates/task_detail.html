@@ -41,40 +41,34 @@
     </div>
 
     <div class="box states-box">
-      <h3 style="margin:0 0 0.7rem;">Estados</h3>
-      <div class="state-list">
+      <h3 style="margin:0 0 0.65rem;">Estado</h3>
+      <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
         {% if current_user.role == 'supervisor' %}
-          {% for st in valid_statuses %}
-            {% set st_key = 'no_hecho' if st == 'no hecho' else ('en_proceso' if st == 'en proceso' else ('culminado' if st == 'culminado' else 'publicado')) %}
-            <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
-              <input type="hidden" name="status" value="{{ st }}">
-              <button class="state-option state-{{ st_key }} {% if task.status == st %}active{% endif %}" type="submit">
-                <span>{{ st }}</span>
-                {% if task.status == st %}<span class="state-dot">●</span>{% endif %}
-              </button>
-            </form>
-          {% endfor %}
+          <select class="state-dropdown state-{{ task.visual_key }}" name="status"
+                  aria-label="Estado de la tarea" onchange="this.form.submit()">
+            {% for st in valid_statuses %}
+              <option value="{{ st }}" {% if task.status == st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+          </select>
         {% else %}
-          {% for st in valid_statuses %}
-            {% set st_key = 'no_hecho' if st == 'no hecho' else ('en_proceso' if st == 'en proceso' else ('culminado' if st == 'culminado' else 'publicado')) %}
-            {% set can_click = (task.status != 'publicado') and (st in ('en proceso', 'culminado')) %}
-            {% if can_click %}
-              <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
-                <input type="hidden" name="status" value="{{ st }}">
-                <button class="state-option state-{{ st_key }} {% if task.status == st %}active{% endif %}" type="submit">
-                  <span>{{ st }}</span>
-                  {% if task.status == st %}<span class="state-dot">●</span>{% endif %}
-                </button>
-              </form>
-            {% else %}
-              <div class="state-option state-{{ st_key }} {% if task.status == st %}active{% endif %} disabled">
-                <span>{{ st }}</span>
-                {% if task.status == st %}<span class="state-dot">●</span>{% endif %}
-              </div>
-            {% endif %}
-          {% endfor %}
+          {% if task.status == 'publicado' %}
+            <select class="state-dropdown state-{{ task.visual_key }}" disabled aria-label="Estado de la tarea">
+              <option selected>publicado</option>
+            </select>
+          {% else %}
+            <select class="state-dropdown state-{{ task.visual_key }}" name="status"
+                    aria-label="Estado de la tarea" onchange="this.form.submit()">
+              {% for st in valid_statuses %}
+                <option value="{{ st }}"
+                        {% if task.status == st %}selected{% endif %}
+                        {% if st not in ('en proceso', 'culminado') %}disabled{% endif %}>
+                  {{ st }}
+                </option>
+              {% endfor %}
+            </select>
+          {% endif %}
         {% endif %}
-      </div>
+      </form>
 
       <!-- Reviewed checkbox: ONLY shown when task is done (culminado / publicado) -->
       {% if task.status in ('culminado', 'publicado') %}

@@ -520,48 +520,23 @@ textarea {
   border-left: 6px solid var(--state-color);
 }
 
-/* Sidebar states list + conditional reviewed checkbox */
-.state-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.state-option {
+/* Sidebar state dropdown + conditional reviewed checkbox */
+.state-dropdown {
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding: 0.55rem 0.75rem;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--state-color);
   border-left: 5px solid var(--state-color);
-  background: #f8f8fb;
+  background: var(--state-bg);
   color: var(--text);
-  font: inherit;
-  font-size: 0.9rem;
+  font-weight: 600;
+  font-size: 0.92rem;
   cursor: pointer;
-  text-align: left;
 }
 
-.state-option:hover:not(.disabled) {
-  background: var(--state-bg);
-}
-
-.state-option.active {
-  background: var(--state-bg);
-  border-color: var(--state-color);
-  font-weight: 700;
-}
-
-.state-option.disabled {
-  opacity: 0.55;
+.state-dropdown:disabled {
+  opacity: 0.7;
   cursor: default;
-}
-
-.state-dot {
-  color: var(--state-color);
-  font-size: 0.85rem;
 }
 
 .review-check-wrap {
