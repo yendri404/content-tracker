@@ -11,20 +11,21 @@
     <a class="brand" href="{{ url_for('dashboard') }}">Content Tracker</a>
     <nav class="nav-right">
       {% if current_user %}
-        <span><strong>{{ current_user.username }}</strong></span>
-        <span class="badge badge-role">{{ current_user.role }}</span>
-        <a class="btn btn-sm" href="{{ url_for('dashboard') }}">Dashboard</a>
+        <span class="nav-user">
+          <strong>{{ current_user.username }}</strong>
+          <span class="nav-role">{{ current_user.role }}</span>
+        </span>
         <form class="inline-form" method="post" action="{{ url_for('logout') }}">
-          <button class="btn btn-sm" type="submit">Salir</button>
+          <button class="nav-btn" type="submit">Salir</button>
         </form>
       {% endif %}
       {% if is_admin %}
-        <a class="btn btn-sm" href="{{ url_for('admin_panel') }}">Admin</a>
+        <a class="nav-btn" href="{{ url_for('admin_panel') }}">Admin</a>
         <form class="inline-form" method="post" action="{{ url_for('admin_logout') }}">
-          <button class="btn btn-sm" type="submit">Salir Admin</button>
+          <button class="nav-btn" type="submit">Salir Admin</button>
         </form>
       {% else %}
-        <a class="muted" href="{{ url_for('admin_login') }}">Admin</a>
+        <a class="nav-btn" href="{{ url_for('admin_login') }}">Admin</a>
       {% endif %}
     </nav>
   </header>
