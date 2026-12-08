@@ -2,92 +2,200 @@
 {% block title %}{{ task.title }} - Content Tracker{% endblock %}
 
 {% block content %}
-<div style="margin-bottom:0.75rem;">
+<div class="page-head" style="margin-bottom:0.75rem;">
   <a class="btn btn-sm" href="{{ url_for('dashboard') }}">&larr; Volver al Dashboard</a>
-</div>
-
-<!-- Task header -->
-<div class="box detail-header state-{{ task.visual_key }}">
-  <div style="flex:1 1 300px;">
-    <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.4rem;">
-      <span class="badge state-badge state-{{ task.visual_key }}">{{ task.visual_label }}</span>
-      {% if task.reviewed %}
-        <span class="badge badge-reviewed">revisado</span>
-      {% else %}
-        <span class="badge badge-unreviewed">sin revision</span>
-      {% endif %}
-    </div>
-    <h2 style="margin:0 0 0.35rem;">{{ task.title }}</h2>
-    {% if task.description %}
-      <p style="margin:0; white-space:pre-line;">{{ task.description }}</p>
-    {% else %}
-      <p class="muted" style="margin:0;">Sin descripcion.</p>
-    {% endif %}
-    <p class="muted" style="margin:0.5rem 0 0;">
-      Creada por {{ task.creator_name or 'N/A' }} &middot; Actualizada: {{ task.updated_at }}
-    </p>
-  </div>
-
   {% if current_user.role == 'supervisor' %}
-  <form method="post" action="{{ url_for('delete_task', task_id=task.id) }}"
-        onsubmit="return confirm('¿Eliminar esta tarea y todos sus archivos?');">
-    <button class="btn btn-danger btn-sm" type="submit">Eliminar tarea</button>
-  </form>
+    <div style="display:flex; gap:0.5rem;">
+      <button class="btn btn-sm" type="button" onclick="document.getElementById('edit-task-dialog').showModal()">
+        Editar tarea
+      </button>
+      <form class="inline-form" method="post" action="{{ url_for('delete_task', task_id=task.id) }}"
+            onsubmit="return confirm('¿Eliminar esta tarea y todos sus archivos?');">
+        <button class="btn btn-danger btn-sm" type="submit">Eliminar tarea</button>
+      </form>
+    </div>
   {% endif %}
 </div>
 
-<!-- Status & Review controls -->
-<div class="box">
-  <h3 style="margin-top:0;">Estado y Revision</h3>
-  <div class="controls-row">
-    {% if current_user.role == 'supervisor' %}
-      <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}" class="controls-row">
-        <div class="field" style="margin-bottom:0;">
-          <label for="status">Estado</label>
-          <select id="status" name="status">
-            {% for st in valid_statuses %}
-              <option value="{{ st }}" {% if task.status == st %}selected{% endif %}>{{ st }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <button class="btn btn-primary" type="submit">Guardar estado</button>
-      </form>
-
-      <form method="post" action="{{ url_for('update_task_review', task_id=task.id) }}">
+<div class="detail-layout">
+  <!-- Left sidebar: Task info + Status/Review controls -->
+  <aside class="detail-sidebar">
+    <div class="box detail-header state-{{ task.visual_key }}">
+      <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.5rem;">
+        <span class="badge state-badge state-{{ task.visual_key }}">{{ task.visual_label }}</span>
         {% if task.reviewed %}
-          <input type="hidden" name="reviewed" value="0">
-          <button class="btn" type="submit">Marcar como sin revision</button>
+          <span class="badge badge-reviewed">revisado</span>
         {% else %}
-          <input type="hidden" name="reviewed" value="1">
-          <button class="btn btn-primary" type="submit">Marcar como revisado</button>
+          <span class="badge badge-unreviewed">sin revision</span>
         {% endif %}
-      </form>
-    {% else %}
-      {% if task.status == 'publicado' %}
-        <span class="muted">Esta tarea ya esta publicada. Solo un supervisor puede cambiar su estado.</span>
+      </div>
+      <h2 style="margin:0 0 0.4rem;">{{ task.title }}</h2>
+      {% if task.description %}
+        <p style="margin:0; white-space:pre-line; font-size:0.92rem;">{{ task.description }}</p>
       {% else %}
-        <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
-          <input type="hidden" name="status" value="en proceso">
-          <button class="btn {% if task.status == 'en proceso' %}btn-primary{% endif %}" type="submit">
-            Iniciar (en proceso)
-          </button>
+        <p class="muted" style="margin:0;">Sin descripcion.</p>
+      {% endif %}
+      <p class="muted" style="margin:0.65rem 0 0;">
+        Creada por {{ task.creator_name or 'N/A' }}<br>
+        Actualizada: {{ task.updated_at }}
+      </p>
+    </div>
+
+    <div class="box">
+      <h3 style="margin:0 0 0.65rem;">Estado y Revision</h3>
+      {% if current_user.role == 'supervisor' %}
+        <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}" class="field">
+          <label for="status">Estado</label>
+          <div style="display:flex; gap:0.45rem;">
+            <select id="status" name="status">
+              {% for st in valid_statuses %}
+                <option value="{{ st }}" {% if task.status == st %}selected{% endif %}>{{ st }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-primary" type="submit">Guardar</button>
+          </div>
         </form>
-        <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
-          <input type="hidden" name="status" value="culminado">
-          <button class="btn {% if task.status == 'culminado' %}btn-primary{% endif %}" type="submit">
-            Marcar culminado (sin revision)
-          </button>
+
+        <form method="post" action="{{ url_for('update_task_review', task_id=task.id) }}">
+          {% if task.reviewed %}
+            <input type="hidden" name="reviewed" value="0">
+            <button class="btn" type="submit" style="width:100%;">Marcar como sin revision</button>
+          {% else %}
+            <input type="hidden" name="reviewed" value="1">
+            <button class="btn btn-primary" type="submit" style="width:100%;">Marcar como revisado</button>
+          {% endif %}
+        </form>
+      {% else %}
+        {% if task.status == 'publicado' %}
+          <span class="muted">Esta tarea ya esta publicada. Solo un supervisor puede cambiar su estado.</span>
+        {% else %}
+          <div style="display:flex; flex-direction:column; gap:0.5rem;">
+            <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
+              <input type="hidden" name="status" value="en proceso">
+              <button class="btn {% if task.status == 'en proceso' %}btn-primary{% endif %}" type="submit" style="width:100%;">
+                Iniciar (en proceso)
+              </button>
+            </form>
+            <form method="post" action="{{ url_for('update_task_status', task_id=task.id) }}">
+              <input type="hidden" name="status" value="culminado">
+              <button class="btn {% if task.status == 'culminado' %}btn-primary{% endif %}" type="submit" style="width:100%;">
+                Marcar culminado (sin revision)
+              </button>
+            </form>
+          </div>
+        {% endif %}
+      {% endif %}
+    </div>
+  </aside>
+
+  <!-- Right main area: Horizontal content items grid -->
+  <section class="detail-main">
+    <div class="box" style="margin-bottom:0;">
+      <div class="page-head" style="margin-bottom:0.75rem;">
+        <h3 style="margin:0;">Items de contenido ({{ items|length }})</h3>
+      </div>
+
+      {% if current_user.role == 'supervisor' %}
+        <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}"
+              class="controls-row" style="margin-bottom:1rem; padding-bottom:0.85rem; border-bottom:1px solid var(--border);">
+          <div class="field" style="margin-bottom:0; flex:0 1 190px;">
+            <label for="item_media_type">Tipo de contenido</label>
+            <select id="item_media_type" name="media_type" required>
+              {% for mt in valid_media_types %}
+                <option value="{{ mt }}">{{ mt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field" style="flex:1 1 240px; margin-bottom:0;">
+            <label for="item_content">Descripcion del item</label>
+            <input id="item_content" name="content" type="text"
+                   placeholder="Ej: Carrusel 5 slides beneficios / Story recordatorio..." required>
+          </div>
+          <button class="btn btn-primary" type="submit">+ Agregar item</button>
         </form>
       {% endif %}
-    {% endif %}
-  </div>
+
+      {% if items %}
+        <div class="items-grid">
+          {% for item in items %}
+            <div class="item-card {% if item.is_done %}item-card-done{% endif %}">
+              <div class="item-card-head">
+                <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                  <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
+                    <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
+                      <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
+                      <strong>{{ item.content }}</strong>
+                    </button>
+                  </form>
+                  <span class="badge badge-role">{{ item.media_type }}</span>
+                  <span class="muted">({{ item.media|length }} archivo{{ '' if item.media|length == 1 else 's' }})</span>
+                </div>
+                {% if current_user.role == 'supervisor' %}
+                  <form class="inline-form" method="post"
+                        action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}"
+                        onsubmit="return confirm('¿Eliminar este item y su media?');">
+                    <button class="btn btn-sm" type="submit">&times;</button>
+                  </form>
+                {% endif %}
+              </div>
+
+              {% if item.media %}
+                <div class="media-files" style="margin-bottom:0.65rem;">
+                  {% for f in item.media %}
+                    <div class="media-item">
+                      {% if f.is_image %}
+                        <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank">
+                          <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
+                        </a>
+                      {% elif f.is_video %}
+                        <video controls preload="metadata">
+                          <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
+                        </video>
+                      {% endif %}
+                      <div class="muted" style="word-break:break-all; font-size:0.76rem;">{{ f.original_filename }}</div>
+                      <div class="media-actions">
+                        <a class="btn btn-sm" href="{{ url_for('serve_media', media_id=f.id, download=1) }}">Descargar</a>
+                        <form class="inline-form" method="post"
+                              action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
+                              onsubmit="return confirm('¿Eliminar este archivo?');">
+                          <button class="btn btn-sm" type="submit">Eliminar</button>
+                        </form>
+                      </div>
+                    </div>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <p class="muted" style="margin:0 0 0.5rem;">Sin media subida para este item.</p>
+              {% endif %}
+
+              <form method="post" action="{{ url_for('upload_item_media', task_id=task.id, item_id=item.id) }}"
+                    enctype="multipart/form-data" class="controls-row" style="margin-top:auto;">
+                <div class="field" style="margin-bottom:0; flex:1 1 170px;">
+                  <input name="files" type="file" {% if item.media_type == 'instagram carrusel' %}multiple{% endif %} required
+                         accept="image/*,video/*">
+                </div>
+                <button class="btn btn-sm btn-primary" type="submit">
+                  Subir {% if item.media_type == 'instagram carrusel' %}archivos{% else %}archivo{% endif %}
+                </button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="muted" style="margin:0;">No hay items de contenido todavia. Un supervisor puede agregar items arriba.</p>
+      {% endif %}
+    </div>
+  </section>
 </div>
 
-<!-- Edit task details (supervisor only) -->
+<!-- Edit task popup dialog (supervisor only) -->
 {% if current_user.role == 'supervisor' %}
-<details class="box">
-  <summary style="cursor:pointer; font-weight:600;">Editar titulo y descripcion</summary>
-  <form method="post" action="{{ url_for('edit_task', task_id=task.id) }}" style="margin-top:0.75rem;">
+<dialog id="edit-task-dialog" class="modal">
+  <div class="modal-head">
+    <h3 style="margin:0;">Editar tarea</h3>
+    <button class="btn btn-sm" type="button" onclick="this.closest('dialog').close()">&times;</button>
+  </div>
+  <form method="post" action="{{ url_for('edit_task', task_id=task.id) }}">
     <div class="field">
       <label for="edit-title">Titulo</label>
       <input id="edit-title" name="title" type="text" value="{{ task.title }}" required>
@@ -96,101 +204,11 @@
       <label for="edit-desc">Descripcion</label>
       <textarea id="edit-desc" name="description">{{ task.description }}</textarea>
     </div>
-    <button class="btn btn-primary" type="submit">Guardar cambios</button>
+    <div class="modal-actions">
+      <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button class="btn btn-primary" type="submit">Guardar cambios</button>
+    </div>
   </form>
-</details>
+</dialog>
 {% endif %}
-
-<!-- Content Items (each item = instagram carrusel / post / video / story + its media) -->
-<div class="box">
-  <h3 style="margin-top:0;">Items de contenido ({{ items|length }})</h3>
-
-  {% if current_user.role == 'supervisor' %}
-    <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}"
-          class="controls-row" style="margin-bottom:1rem; padding-bottom:0.9rem; border-bottom:1px solid var(--border);">
-      <div class="field" style="margin-bottom:0; flex:0 1 200px;">
-        <label for="item_media_type">Tipo de contenido</label>
-        <select id="item_media_type" name="media_type" required>
-          {% for mt in valid_media_types %}
-            <option value="{{ mt }}">{{ mt }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="field" style="flex:1 1 260px; margin-bottom:0;">
-        <label for="item_content">Descripcion del item</label>
-        <input id="item_content" name="content" type="text"
-               placeholder="Ej: Carrusel 5 slides beneficios / Story recordatorio..." required>
-      </div>
-      <button class="btn btn-primary" type="submit">+ Agregar item</button>
-    </form>
-  {% endif %}
-
-  {% if items %}
-    {% for item in items %}
-      <div class="item-card {% if item.is_done %}item-card-done{% endif %}">
-        <div class="item-card-head">
-          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-            <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
-              <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
-                <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
-                <strong>{{ item.content }}</strong>
-              </button>
-            </form>
-            <span class="badge badge-role">{{ item.media_type }}</span>
-            <span class="muted">({{ item.media|length }} archivo{{ '' if item.media|length == 1 else 's' }})</span>
-          </div>
-          {% if current_user.role == 'supervisor' %}
-            <form class="inline-form" method="post"
-                  action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}"
-                  onsubmit="return confirm('¿Eliminar este item y su media?');">
-              <button class="btn btn-sm" type="submit">Eliminar item</button>
-            </form>
-          {% endif %}
-        </div>
-
-        {% if item.media %}
-          <div class="media-files" style="margin-bottom:0.65rem;">
-            {% for f in item.media %}
-              <div class="media-item">
-                {% if f.is_image %}
-                  <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank">
-                    <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
-                  </a>
-                {% elif f.is_video %}
-                  <video controls preload="metadata">
-                    <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
-                  </video>
-                {% endif %}
-                <div class="muted" style="word-break:break-all;">{{ f.original_filename }}</div>
-                <div class="media-actions">
-                  <a class="btn btn-sm" href="{{ url_for('serve_media', media_id=f.id, download=1) }}">Descargar</a>
-                  <form class="inline-form" method="post"
-                        action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
-                        onsubmit="return confirm('¿Eliminar este archivo?');">
-                    <button class="btn btn-sm" type="submit">Eliminar</button>
-                  </form>
-                </div>
-              </div>
-            {% endfor %}
-          </div>
-        {% else %}
-          <p class="muted" style="margin:0 0 0.5rem;">Sin media subida para este item.</p>
-        {% endif %}
-
-        <form method="post" action="{{ url_for('upload_item_media', task_id=task.id, item_id=item.id) }}"
-              enctype="multipart/form-data" class="controls-row">
-          <div class="field" style="margin-bottom:0; flex:1 1 240px;">
-            <input name="files" type="file" {% if item.media_type == 'instagram carrusel' %}multiple{% endif %} required
-                   accept="image/*,video/*">
-          </div>
-          <button class="btn btn-sm btn-primary" type="submit">
-            Subir {% if item.media_type == 'instagram carrusel' %}archivos{% else %}archivo{% endif %}
-          </button>
-        </form>
-      </div>
-    {% endfor %}
-  {% else %}
-    <p class="muted">No hay items de contenido todavia. Un supervisor puede agregar items arriba.</p>
-  {% endif %}
-</div>
 {% endblock %}

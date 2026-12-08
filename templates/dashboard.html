@@ -2,7 +2,14 @@
 {% block title %}Dashboard - Content Tracker{% endblock %}
 
 {% block content %}
-<h2 style="margin:0 0 0.75rem;">Dashboard de Tareas</h2>
+<div class="page-head">
+  <h2 style="margin:0;">Dashboard de Tareas</h2>
+  {% if current_user.role == 'supervisor' %}
+    <button class="btn btn-primary" type="button" onclick="document.getElementById('new-task-dialog').showModal()">
+      + Nueva tarea
+    </button>
+  {% endif %}
+</div>
 
 <!-- Summary counters with distinct color per state -->
 <div class="summary-bar">
@@ -52,22 +59,28 @@
   </div>
 </form>
 
-<!-- Quick create task (supervisors only) -->
+<!-- New task popup dialog (supervisors only) -->
 {% if current_user.role == 'supervisor' %}
-<details class="box">
-  <summary style="cursor:pointer; font-weight:600;">+ Nueva tarea</summary>
-  <form method="post" action="{{ url_for('create_task') }}" style="margin-top:0.75rem;">
+<dialog id="new-task-dialog" class="modal">
+  <div class="modal-head">
+    <h3 style="margin:0;">Nueva tarea</h3>
+    <button class="btn btn-sm" type="button" onclick="this.closest('dialog').close()">&times;</button>
+  </div>
+  <form method="post" action="{{ url_for('create_task') }}">
     <div class="field">
       <label for="title">Titulo</label>
-      <input id="title" name="title" type="text" required placeholder="Ej: Carrusel lanzamiento de producto">
+      <input id="title" name="title" type="text" required placeholder="Ej: Lanzamiento de producto">
     </div>
     <div class="field">
       <label for="description">Descripcion / notas</label>
       <textarea id="description" name="description" placeholder="Detalles, copy, referencias..."></textarea>
     </div>
-    <button class="btn btn-primary" type="submit">Crear tarea</button>
+    <div class="modal-actions">
+      <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancelar</button>
+      <button class="btn btn-primary" type="submit">Crear tarea</button>
+    </div>
   </form>
-</details>
+</dialog>
 {% endif %}
 
 <!-- Task rectangles -->
