@@ -118,7 +118,7 @@
               <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
                 <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
                   <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
-                  <strong>{{ item.content }}</strong>
+                  <strong>#{{ item.id }}{% if item.content %} &middot; {{ item.content }}{% endif %}</strong>
                 </button>
               </form>
               {% if current_user.role == 'supervisor' %}
@@ -204,9 +204,9 @@
       </select>
     </div>
     <div class="field">
-      <label for="item_content">Descripcion / titulo</label>
-      <input id="item_content" name="content" type="text" required
-             placeholder="Ej: Carrusel 5 slides / Story recordatorio...">
+      <label for="item_content">Nota / descripcion (opcional)</label>
+      <input id="item_content" name="content" type="text"
+             placeholder="Opcional: se identifica automaticamente por #ID">
     </div>
     <div class="modal-actions">
       <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancelar</button>

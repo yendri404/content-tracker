@@ -67,7 +67,7 @@ class ContentTrackerTestCase(unittest.TestCase):
 
         self.client.post(
             "/tasks/1/items",
-            data={"media_type": "instagram carrusel", "content": "Carrusel 5 slides"},
+            data={"media_type": "instagram carrusel", "content": ""},
         )
         self.client.post(
             "/tasks/1/items",
@@ -155,15 +155,20 @@ class ContentTrackerTestCase(unittest.TestCase):
         self.assertIn(b"Campa\xc3\xb1a lanzamiento", r_filt.data)
         self.assertNotIn(b"Post semanal", r_filt.data)
 
-        # Delete item 2 removes its media file while keeping item 1's files
-        upload_dir = Path(self.tmpdir.name) / "uploads" / "1"
-        self.assertEqual(len(list(upload_dir.iterdir())), 3)
-        self.client.post("/tasks/1/items/2/delete")
-        self.assertEqual(len(list(upload_dir.iterdir())), 2)
+        # Delete item 2 removes its item_2 folder while keeping task_1/item_1's 2 files
+        task_dir = Path(self.tmpdir.name) / "uploads" / "task_1"
+        item1_dir = task_dir / "item_1"
+        item2_dir = task_dir / "item_2"
+        self.assertEqual(len(list(item1_dir.iterdir())), 2)
+        self.assertEqual(len(list(item2_dir.iterdir())), 1)
 
-        # Delete task removes its upload directory
+        self.client.post("/tasks/1/items/2/delete")
+        self.assertFalse(item2_dir.exists())
+        self.assertEqual(len(list(item1_dir.iterdir())), 2)
+
+        # Delete task removes its entire task_1 folder
         self.client.post("/tasks/1/delete")
-        self.assertFalse(upload_dir.exists())
+        self.assertFalse(task_dir.exists())
 
 
 if __name__ == "__main__":

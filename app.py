@@ -384,6 +384,12 @@ def create_app() -> Flask:
         flash(f"Revision actualizada a '{label}'.", "success")
         return redirect(url_for("task_detail", task_id=task_id))
 
+    def _task_upload_dir(task_id: int) -> Path:
+        return db.get_data_dir() / "uploads" / f"task_{task_id}"
+
+    def _item_upload_dir(task_id: int, item_id: int) -> Path:
+        return _task_upload_dir(task_id) / f"item_{item_id}"
+
     @app.route("/tasks/<int:task_id>/delete", methods=["POST"])
     @supervisor_required
     def delete_task(task_id: int):
@@ -392,9 +398,9 @@ def create_app() -> Flask:
             if cur.rowcount == 0:
                 abort(404)
 
-        upload_dir = db.get_data_dir() / "uploads" / str(task_id)
-        if upload_dir.exists():
-            shutil.rmtree(upload_dir, ignore_errors=True)
+        for folder in (_task_upload_dir(task_id), db.get_data_dir() / "uploads" / str(task_id)):
+            if folder.exists():
+                shutil.rmtree(folder, ignore_errors=True)
 
         flash("Tarea eliminada.", "success")
         return redirect(url_for("dashboard"))
@@ -408,23 +414,23 @@ def create_app() -> Flask:
     def add_task_item(task_id: int):
         content = request.form.get("content", "").strip()
         media_type = request.form.get("media_type", "post").strip()
-        if not content:
-            flash("La descripcion del item no puede estar vacia.", "error")
-            return redirect(url_for("task_detail", task_id=task_id))
         if media_type not in db.VALID_MEDIA_TYPES:
             flash("Tipo de contenido invalido.", "error")
             return redirect(url_for("task_detail", task_id=task_id))
 
         with db.get_connection() as conn:
-            conn.execute(
+            cur = conn.execute(
                 "INSERT INTO task_items (task_id, media_type, content) VALUES (?, ?, ?)",
                 (task_id, media_type, content),
             )
+            item_id = cur.lastrowid
             conn.execute(
                 "UPDATE tasks SET updated_at = datetime('now') WHERE id = ?",
                 (task_id,),
             )
-        flash(f"Item agregado ({media_type}).", "success")
+
+        _item_upload_dir(task_id, item_id).mkdir(parents=True, exist_ok=True)
+        flash(f"Item #{item_id} agregado ({media_type}).", "success")
         return redirect(url_for("task_detail", task_id=task_id))
 
     @app.route("/tasks/<int:task_id>/items/<int:item_id>/toggle", methods=["POST"])
@@ -462,15 +468,19 @@ def create_app() -> Flask:
                 (task_id,),
             )
 
-        task_upload_dir = db.get_data_dir() / "uploads" / str(task_id)
+        item_dir = _item_upload_dir(task_id, item_id)
+        if item_dir.exists():
+            shutil.rmtree(item_dir, ignore_errors=True)
+        # Clean up any legacy flat files if present
+        legacy_dir = db.get_data_dir() / "uploads" / str(task_id)
         for row in media_rows:
-            (task_upload_dir / row["stored_filename"]).unlink(missing_ok=True)
+            (legacy_dir / row["stored_filename"]).unlink(missing_ok=True)
 
         flash("Item eliminado.", "success")
         return redirect(url_for("task_detail", task_id=task_id))
 
     # ------------------------------------------------------------------
-    # Media Upload & Serving (scoped per task item)
+    # Media Upload & Serving (stored in uploads/task_<id>/item_<id>/)
     # ------------------------------------------------------------------
 
     @app.route("/tasks/<int:task_id>/items/<int:item_id>/media", methods=["POST"])
@@ -491,8 +501,8 @@ def create_app() -> Flask:
                 abort(404)
 
             media_type = item["media_type"]
-            task_upload_dir = db.get_data_dir() / "uploads" / str(task_id)
-            task_upload_dir.mkdir(parents=True, exist_ok=True)
+            item_upload_dir = _item_upload_dir(task_id, item_id)
+            item_upload_dir.mkdir(parents=True, exist_ok=True)
 
             group_id = uuid.uuid4().hex
             saved_count = 0
@@ -505,7 +515,7 @@ def create_app() -> Flask:
                     continue
                 ext = orig_name.rsplit(".", 1)[1].lower()
                 stored_name = f"{uuid.uuid4().hex}.{ext}"
-                dest = task_upload_dir / stored_name
+                dest = item_upload_dir / stored_name
                 f.save(dest)
 
                 mime = f.mimetype or mimetypes.guess_type(orig_name)[0] or ""
@@ -535,7 +545,7 @@ def create_app() -> Flask:
                 )
 
         if saved_count:
-            flash(f"Se subieron {saved_count} archivo(s) al item ({media_type}).", "success")
+            flash(f"Se subieron {saved_count} archivo(s) al item #{item_id} ({media_type}).", "success")
         if rejected:
             flash(
                 f"Archivos no permitidos ignorados: {', '.join(rejected)}",
@@ -548,13 +558,16 @@ def create_app() -> Flask:
     def serve_media(media_id: int):
         with db.get_connection() as conn:
             media = conn.execute(
-                "SELECT task_id, stored_filename, original_filename FROM task_media WHERE id = ?",
+                "SELECT task_id, item_id, stored_filename, original_filename FROM task_media WHERE id = ?",
                 (media_id,),
             ).fetchone()
         if media is None:
             abort(404)
 
-        upload_dir = db.get_data_dir() / "uploads" / str(media["task_id"])
+        upload_dir = _item_upload_dir(media["task_id"], media["item_id"]) if media["item_id"] else None
+        if upload_dir is None or not (upload_dir / media["stored_filename"]).exists():
+            upload_dir = db.get_data_dir() / "uploads" / str(media["task_id"])
+
         as_attachment = request.args.get("download") == "1"
         return send_from_directory(
             upload_dir,
@@ -568,7 +581,7 @@ def create_app() -> Flask:
     def delete_media(task_id: int, media_id: int):
         with db.get_connection() as conn:
             media = conn.execute(
-                "SELECT stored_filename FROM task_media WHERE id = ? AND task_id = ?",
+                "SELECT item_id, stored_filename FROM task_media WHERE id = ? AND task_id = ?",
                 (media_id, task_id),
             ).fetchone()
             if media is None:
@@ -579,9 +592,9 @@ def create_app() -> Flask:
                 (task_id,),
             )
 
-        file_path: Path = db.get_data_dir() / "uploads" / str(task_id) / media["stored_filename"]
-        if file_path.exists():
-            file_path.unlink(missing_ok=True)
+        if media["item_id"]:
+            (_item_upload_dir(task_id, media["item_id"]) / media["stored_filename"]).unlink(missing_ok=True)
+        (db.get_data_dir() / "uploads" / str(task_id) / media["stored_filename"]).unlink(missing_ok=True)
 
         flash("Archivo eliminado.", "success")
         return redirect(url_for("task_detail", task_id=task_id))
