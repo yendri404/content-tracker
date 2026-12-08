@@ -642,6 +642,63 @@ textarea {
   opacity: 0.85;
 }
 
+.media-card-add {
+  background: transparent;
+  border: 2px dashed #cbd5e1;
+  min-height: 255px;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.media-card-add:hover {
+  border-color: var(--topbar-bg);
+  background: #f1f5ff;
+  color: var(--topbar-bg);
+}
+
+.add-card-plus {
+  font-size: 2.6rem;
+  line-height: 1;
+  font-weight: 300;
+}
+
+.add-card-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+/* Drag & drop zone inside Add Media dialog */
+.dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 1.4rem 1rem;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.dropzone:hover,
+.dropzone.dragover {
+  border-color: var(--topbar-bg);
+  background: #eff4ff;
+}
+
+.dropzone-text {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.dropzone-list {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  word-break: break-word;
+}
+
 .media-card-head {
   display: flex;
   justify-content: space-between;

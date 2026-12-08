@@ -92,103 +92,94 @@
     </div>
   </aside>
 
-  <!-- Right main area: + Add item button (top-right) + horizontal media cards grid -->
+  <!-- Right main area: horizontal media cards grid with + card as an item -->
   <section class="detail-main">
     <div class="media-workspace-head">
       <h3 style="margin:0;">Media ({{ items|length }})</h3>
-      {% if current_user.role == 'supervisor' %}
-        <button class="btn-add-plus" type="button" title="Agregar item de contenido"
-                onclick="document.getElementById('add-item-dialog').showModal()">
-          +
-        </button>
-      {% endif %}
     </div>
 
-    {% if items %}
-      <div class="media-cards-grid">
-        {% for item in items %}
-          <div class="media-card {% if item.is_done %}item-card-done{% endif %}">
-            <div class="media-card-head">
-              <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
-                <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
-                  <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
-                  <strong>#{{ item.id }}{% if item.content %} &middot; {{ item.content }}{% endif %}</strong>
-                </button>
-              </form>
-              {% if current_user.role == 'supervisor' %}
-                <form class="inline-form" method="post"
-                      action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}"
-                      onsubmit="return confirm('¿Eliminar este item y su media?');">
-                  <button class="btn btn-sm" type="submit" title="Eliminar item">&times;</button>
-                </form>
-              {% endif %}
-            </div>
-
-            <div class="media-card-meta">
-              <span class="badge badge-role">{{ item.media_type }}</span>
-              <span class="muted">({{ item.media|length }} archivo{{ '' if item.media|length == 1 else 's' }})</span>
-            </div>
-
-            <!-- Media preview area inside the square tile -->
-            <div class="media-tile-preview">
-              {% if item.media %}
-                <div class="media-thumbs {% if item.media|length == 1 %}single{% endif %}">
-                  {% for f in item.media %}
-                    <div class="media-thumb">
-                      {% if f.is_image %}
-                        <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank" title="{{ f.original_filename }}">
-                          <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
-                        </a>
-                      {% elif f.is_video %}
-                        <video controls preload="metadata" title="{{ f.original_filename }}">
-                          <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
-                        </video>
-                      {% endif %}
-                      <div class="thumb-actions">
-                        <a href="{{ url_for('serve_media', media_id=f.id, download=1) }}" title="Descargar">↓</a>
-                        <form class="inline-form" method="post"
-                              action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
-                              onsubmit="return confirm('¿Eliminar este archivo?');">
-                          <button type="submit" title="Eliminar">&times;</button>
-                        </form>
-                      </div>
-                    </div>
-                  {% endfor %}
-                </div>
-              {% else %}
-                <div class="media-tile-empty">Sin archivo</div>
-              {% endif %}
-            </div>
-
-            <!-- Compact upload control -->
-            <form method="post" action="{{ url_for('upload_item_media', task_id=task.id, item_id=item.id) }}"
-                  enctype="multipart/form-data" class="media-upload-row">
-              <input name="files" type="file" {% if item.media_type == 'instagram carrusel' %}multiple{% endif %} required
-                     accept="image/*,video/*">
-              <button class="btn btn-sm btn-primary" type="submit">Subir</button>
+    <div class="media-cards-grid">
+      {% for item in items %}
+        <div class="media-card {% if item.is_done %}item-card-done{% endif %}">
+          <div class="media-card-head">
+            <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
+              <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
+                <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
+                <strong>#{{ item.id }}{% if item.content %} &middot; {{ item.content }}{% endif %}</strong>
+              </button>
             </form>
+            {% if current_user.role == 'supervisor' %}
+              <form class="inline-form" method="post"
+                    action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}"
+                    onsubmit="return confirm('¿Eliminar este item y su media?');">
+                <button class="btn btn-sm" type="submit" title="Eliminar item">&times;</button>
+              </form>
+            {% endif %}
           </div>
-        {% endfor %}
-      </div>
-    {% else %}
-      <div class="box muted" style="text-align:center; padding:2.5rem 1rem;">
-        No hay items de media todavia.
-        {% if current_user.role == 'supervisor' %}
-          Usa el boton <strong>+</strong> arriba a la derecha para agregar uno.
-        {% endif %}
-      </div>
-    {% endif %}
+
+          <div class="media-card-meta">
+            <span class="badge badge-role">{{ item.media_type }}</span>
+            <span class="muted">({{ item.media|length }} archivo{{ '' if item.media|length == 1 else 's' }})</span>
+          </div>
+
+          <!-- Media preview area inside the square tile -->
+          <div class="media-tile-preview">
+            {% if item.media %}
+              <div class="media-thumbs {% if item.media|length == 1 %}single{% endif %}">
+                {% for f in item.media %}
+                  <div class="media-thumb">
+                    {% if f.is_image %}
+                      <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank" title="{{ f.original_filename }}">
+                        <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
+                      </a>
+                    {% elif f.is_video %}
+                      <video controls preload="metadata" title="{{ f.original_filename }}">
+                        <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
+                      </video>
+                    {% endif %}
+                    <div class="thumb-actions">
+                      <a href="{{ url_for('serve_media', media_id=f.id, download=1) }}" title="Descargar">↓</a>
+                      <form class="inline-form" method="post"
+                            action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
+                            onsubmit="return confirm('¿Eliminar este archivo?');">
+                        <button type="submit" title="Eliminar">&times;</button>
+                      </form>
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            {% else %}
+              <div class="media-tile-empty">Sin archivo</div>
+            {% endif %}
+          </div>
+
+          <!-- Compact upload control -->
+          <form method="post" action="{{ url_for('upload_item_media', task_id=task.id, item_id=item.id) }}"
+                enctype="multipart/form-data" class="media-upload-row">
+            <input name="files" type="file" {% if item.media_type == 'instagram carrusel' %}multiple{% endif %} required
+                   accept="image/*,video/*">
+            <button class="btn btn-sm btn-primary" type="submit">Subir</button>
+          </form>
+        </div>
+      {% endfor %}
+
+      <!-- + Add Media Item card directly in the grid -->
+      <button class="media-card media-card-add" type="button"
+              onclick="document.getElementById('add-item-dialog').showModal()">
+        <span class="add-card-plus">+</span>
+        <span class="add-card-label">Agregar media</span>
+      </button>
+    </div>
   </section>
 </div>
 
-<!-- Add Content Item popup dialog (supervisor only) -->
-{% if current_user.role == 'supervisor' %}
+<!-- Add & Drag-and-Drop Media Item popup dialog -->
 <dialog id="add-item-dialog" class="modal">
   <div class="modal-head">
-    <h3 style="margin:0;">Agregar item de contenido</h3>
+    <h3 style="margin:0;">Agregar media</h3>
     <button class="btn btn-sm" type="button" onclick="this.closest('dialog').close()">&times;</button>
   </div>
-  <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}">
+  <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}" enctype="multipart/form-data">
     <div class="field">
       <label for="item_media_type">Tipo de contenido</label>
       <select id="item_media_type" name="media_type" required>
@@ -202,14 +193,73 @@
       <input id="item_content" name="content" type="text"
              placeholder="Opcional: se identifica automaticamente por #ID">
     </div>
+    <div class="field">
+      <label>Archivo(s) (opcional al crear)</label>
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <input id="dropzone-input" name="files" type="file" multiple accept="image/*,video/*" hidden>
+        <div class="dropzone-text">
+          <strong>Arrastra y suelta aqui</strong> o haz clic para seleccionar
+        </div>
+        <div id="dropzone-list" class="dropzone-list muted"></div>
+      </div>
+    </div>
     <div class="modal-actions">
       <button class="btn" type="button" onclick="this.closest('dialog').close()">Cancelar</button>
-      <button class="btn btn-primary" type="submit">Agregar</button>
+      <button class="btn btn-primary" type="submit">Guardar</button>
     </div>
   </form>
 </dialog>
 
+<script>
+(function () {
+  const dz = document.getElementById("dropzone");
+  const input = document.getElementById("dropzone-input");
+  const list = document.getElementById("dropzone-list");
+  if (!dz || !input || !list) return;
+
+  function renderFiles(files) {
+    if (!files || !files.length) {
+      list.textContent = "";
+      return;
+    }
+    const names = Array.from(files).map(f => f.name);
+    list.textContent = names.length + " archivo(s): " + names.join(", ");
+  }
+
+  dz.addEventListener("click", () => input.click());
+  dz.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      input.click();
+    }
+  });
+  input.addEventListener("change", () => renderFiles(input.files));
+
+  ["dragenter", "dragover"].forEach(evt =>
+    dz.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dz.classList.add("dragover");
+    })
+  );
+  ["dragleave", "drop"].forEach(evt =>
+    dz.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+    })
+  );
+  dz.addEventListener("drop", (e) => {
+    const dropped = e.dataTransfer && e.dataTransfer.files;
+    if (!dropped || !dropped.length) return;
+    const dt = new DataTransfer();
+    Array.from(dropped).forEach(f => dt.items.add(f));
+    input.files = dt.files;
+    renderFiles(input.files);
+  });
+})();
+</script>
+
 <!-- Edit task popup dialog (supervisor only) -->
+{% if current_user.role == 'supervisor' %}
 <dialog id="edit-task-dialog" class="modal">
   <div class="modal-head">
     <h3 style="margin:0;">Editar tarea</h3>

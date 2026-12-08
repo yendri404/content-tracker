@@ -124,6 +124,20 @@ class ContentTrackerTestCase(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(b"story1.mp4", r.data)
 
+        # Creator creates a new item AND uploads a file directly in one dialog submit
+        r = self.client.post(
+            "/tasks/1/items",
+            data={
+                "media_type": "post",
+                "content": "",
+                "files": [(io.BytesIO(b"fake-post"), "post1.png")],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"post1.png", r.data)
+
         r = self.client.get("/media/1")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data, b"fake-img-1")

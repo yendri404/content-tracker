@@ -410,7 +410,7 @@ def create_app() -> Flask:
     # ------------------------------------------------------------------
 
     @app.route("/tasks/<int:task_id>/items", methods=["POST"])
-    @supervisor_required
+    @login_required
     def add_task_item(task_id: int):
         content = request.form.get("content", "").strip()
         media_type = request.form.get("media_type", "post").strip()
@@ -418,19 +418,65 @@ def create_app() -> Flask:
             flash("Tipo de contenido invalido.", "error")
             return redirect(url_for("task_detail", task_id=task_id))
 
+        files = [f for f in request.files.getlist("files") if f and f.filename]
+        saved_count = 0
+        rejected = []
+
         with db.get_connection() as conn:
+            task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if task is None:
+                abort(404)
+
             cur = conn.execute(
                 "INSERT INTO task_items (task_id, media_type, content) VALUES (?, ?, ?)",
                 (task_id, media_type, content),
             )
             item_id = cur.lastrowid
+
+            item_upload_dir = _item_upload_dir(task_id, item_id)
+            item_upload_dir.mkdir(parents=True, exist_ok=True)
+
+            group_id = uuid.uuid4().hex
+            for f in files:
+                orig_name = secure_filename(f.filename) or "archivo"
+                if not allowed_file(orig_name):
+                    rejected.append(f.filename)
+                    continue
+                ext = orig_name.rsplit(".", 1)[1].lower()
+                stored_name = f"{uuid.uuid4().hex}.{ext}"
+                f.save(item_upload_dir / stored_name)
+
+                mime = f.mimetype or mimetypes.guess_type(orig_name)[0] or ""
+                conn.execute(
+                    """
+                    INSERT INTO task_media
+                        (task_id, item_id, media_type, group_id, original_filename, stored_filename, mime_type, uploaded_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        task_id,
+                        item_id,
+                        media_type,
+                        group_id,
+                        orig_name,
+                        stored_name,
+                        mime,
+                        g.user["id"],
+                    ),
+                )
+                saved_count += 1
+
             conn.execute(
                 "UPDATE tasks SET updated_at = datetime('now') WHERE id = ?",
                 (task_id,),
             )
 
-        _item_upload_dir(task_id, item_id).mkdir(parents=True, exist_ok=True)
-        flash(f"Item #{item_id} agregado ({media_type}).", "success")
+        if saved_count:
+            flash(f"Item #{item_id} creado con {saved_count} archivo(s) ({media_type}).", "success")
+        else:
+            flash(f"Item #{item_id} agregado ({media_type}).", "success")
+        if rejected:
+            flash(f"Archivos no permitidos ignorados: {', '.join(rejected)}", "error")
         return redirect(url_for("task_detail", task_id=task_id))
 
     @app.route("/tasks/<int:task_id>/items/<int:item_id>/toggle", methods=["POST"])
