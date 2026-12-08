@@ -130,8 +130,11 @@ class ContentTrackerTestCase(unittest.TestCase):
         r.close()
         self.client.post("/logout")
 
-        # 3. Supervisor approves review & publishes, checks dashboard sort/filter
+        # 3. Supervisor cannot mark task 2 (no hecho) as reviewed, but can review & publish task 1 (culminado)
         self._login("sup1", "pw1")
+        r_blocked = self.client.post("/tasks/2/review", data={"reviewed": "1"}, follow_redirects=True)
+        self.assertIn(b"Solo se puede marcar como revisado", r_blocked.data)
+
         self.client.post("/tasks/1/review", data={"reviewed": "1"})
         r = self.client.get("/tasks/1")
         self.assertIn(b"revisado", r.data)

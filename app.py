@@ -360,7 +360,18 @@ def create_app() -> Flask:
     def update_task_review(task_id: int):
         reviewed_val = 1 if request.form.get("reviewed") == "1" else 0
         with db.get_connection() as conn:
-            cur = conn.execute(
+            task = conn.execute(
+                "SELECT id, status FROM tasks WHERE id = ?", (task_id,)
+            ).fetchone()
+            if task is None:
+                abort(404)
+            if reviewed_val == 1 and task["status"] not in ("culminado", "publicado"):
+                flash(
+                    "Solo se puede marcar como revisado cuando la tarea esta culminada.",
+                    "error",
+                )
+                return redirect(url_for("task_detail", task_id=task_id))
+            conn.execute(
                 """
                 UPDATE tasks
                 SET reviewed = ?, updated_at = datetime('now')
@@ -368,8 +379,6 @@ def create_app() -> Flask:
                 """,
                 (reviewed_val, task_id),
             )
-            if cur.rowcount == 0:
-                abort(404)
 
         label = "revisado" if reviewed_val else "sin revision"
         flash(f"Revision actualizada a '{label}'.", "success")
