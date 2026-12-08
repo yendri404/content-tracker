@@ -57,8 +57,13 @@ def get_connection():
         conn.close()
 
 
+def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    cols = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return any(c["name"] == column for c in cols)
+
+
 def init_db() -> None:
-    """Create tables if they do not exist."""
+    """Create tables if they do not exist and apply lightweight migrations."""
     with get_connection() as conn:
         conn.executescript(
             """
@@ -85,6 +90,8 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS task_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                media_type TEXT NOT NULL DEFAULT 'post'
+                    CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
                 content TEXT NOT NULL,
                 is_done INTEGER NOT NULL DEFAULT 0 CHECK(is_done IN (0, 1)),
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -93,6 +100,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS task_media (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE,
                 media_type TEXT NOT NULL
                     CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
                 group_id TEXT NOT NULL DEFAULT '',
@@ -104,3 +112,13 @@ def init_db() -> None:
             );
             """
         )
+
+        # Lightweight auto-migration for existing local databases
+        if not _column_exists(conn, "task_items", "media_type"):
+            conn.execute(
+                "ALTER TABLE task_items ADD COLUMN media_type TEXT NOT NULL DEFAULT 'post'"
+            )
+        if not _column_exists(conn, "task_media", "item_id"):
+            conn.execute(
+                "ALTER TABLE task_media ADD COLUMN item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE"
+            )

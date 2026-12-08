@@ -101,98 +101,96 @@
 </details>
 {% endif %}
 
-<!-- Checklist -->
+<!-- Content Items (each item = instagram carrusel / post / video / story + its media) -->
 <div class="box">
-  <h3 style="margin-top:0;">Cosas por hacer</h3>
-  {% if items %}
-    <ul class="checklist">
-      {% for item in items %}
-        <li>
-          <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
-            <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
-              <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
-              <span>{{ item.content }}</span>
-            </button>
-          </form>
-          {% if current_user.role == 'supervisor' %}
-            <form class="inline-form" method="post" action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}">
-              <button class="btn btn-sm" type="submit">Quitar</button>
-            </form>
-          {% endif %}
-        </li>
-      {% endfor %}
-    </ul>
-  {% else %}
-    <p class="muted">No hay elementos en la lista todavia.</p>
-  {% endif %}
+  <h3 style="margin-top:0;">Items de contenido ({{ items|length }})</h3>
 
   {% if current_user.role == 'supervisor' %}
-    <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}" class="controls-row">
-      <div class="field" style="flex:1 1 250px; margin-bottom:0;">
-        <input name="content" type="text" placeholder="Agregar paso o requisito..." required>
+    <form method="post" action="{{ url_for('add_task_item', task_id=task.id) }}"
+          class="controls-row" style="margin-bottom:1rem; padding-bottom:0.9rem; border-bottom:1px solid var(--border);">
+      <div class="field" style="margin-bottom:0; flex:0 1 200px;">
+        <label for="item_media_type">Tipo de contenido</label>
+        <select id="item_media_type" name="media_type" required>
+          {% for mt in valid_media_types %}
+            <option value="{{ mt }}">{{ mt }}</option>
+          {% endfor %}
+        </select>
       </div>
-      <button class="btn btn-primary" type="submit">Agregar</button>
+      <div class="field" style="flex:1 1 260px; margin-bottom:0;">
+        <label for="item_content">Descripcion del item</label>
+        <input id="item_content" name="content" type="text"
+               placeholder="Ej: Carrusel 5 slides beneficios / Story recordatorio..." required>
+      </div>
+      <button class="btn btn-primary" type="submit">+ Agregar item</button>
     </form>
   {% endif %}
-</div>
 
-<!-- Media uploads & gallery -->
-<div class="box">
-  <h3 style="margin-top:0;">Media</h3>
-
-  <form method="post" action="{{ url_for('upload_media', task_id=task.id) }}"
-        enctype="multipart/form-data" class="controls-row" style="margin-bottom:1rem;">
-    <div class="field" style="margin-bottom:0; flex:0 1 210px;">
-      <label for="media_type">Tipo de contenido</label>
-      <select id="media_type" name="media_type" required>
-        {% for mt in valid_media_types %}
-          <option value="{{ mt }}">{{ mt }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="field" style="margin-bottom:0; flex:1 1 260px;">
-      <label for="files">Archivo(s) (varios permitidos para carrusel)</label>
-      <input id="files" name="files" type="file" multiple required
-             accept="image/*,video/*">
-    </div>
-    <button class="btn btn-primary" type="submit">Subir media</button>
-  </form>
-
-  {% if media_groups %}
-    {% for grp in media_groups %}
-      <div class="media-group">
-        <div class="media-group-head">
-          <span class="badge badge-role">{{ grp.media_type }} ({{ grp.files|length }})</span>
-          <span class="muted">Subido por {{ grp.uploader_name or 'N/A' }} &middot; {{ grp.created_at }}</span>
+  {% if items %}
+    {% for item in items %}
+      <div class="item-card {% if item.is_done %}item-card-done{% endif %}">
+        <div class="item-card-head">
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <form class="inline-form" method="post" action="{{ url_for('toggle_task_item', task_id=task.id, item_id=item.id) }}">
+              <button class="checklist-toggle {% if item.is_done %}checklist-done{% endif %}" type="submit">
+                <span>{% if item.is_done %}[x]{% else %}[ ]{% endif %}</span>
+                <strong>{{ item.content }}</strong>
+              </button>
+            </form>
+            <span class="badge badge-role">{{ item.media_type }}</span>
+            <span class="muted">({{ item.media|length }} archivo{{ '' if item.media|length == 1 else 's' }})</span>
+          </div>
+          {% if current_user.role == 'supervisor' %}
+            <form class="inline-form" method="post"
+                  action="{{ url_for('delete_task_item', task_id=task.id, item_id=item.id) }}"
+                  onsubmit="return confirm('¿Eliminar este item y su media?');">
+              <button class="btn btn-sm" type="submit">Eliminar item</button>
+            </form>
+          {% endif %}
         </div>
-        <div class="media-files">
-          {% for f in grp.files %}
-            <div class="media-item">
-              {% if f.is_image %}
-                <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank">
-                  <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
-                </a>
-              {% elif f.is_video %}
-                <video controls preload="metadata">
-                  <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
-                </video>
-              {% endif %}
-              <div class="muted" style="word-break:break-all;">{{ f.original_filename }}</div>
-              <div class="media-actions">
-                <a class="btn btn-sm" href="{{ url_for('serve_media', media_id=f.id, download=1) }}">Descargar</a>
-                <form class="inline-form" method="post"
-                      action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
-                      onsubmit="return confirm('¿Eliminar este archivo?');">
-                  <button class="btn btn-sm" type="submit">Eliminar</button>
-                </form>
+
+        {% if item.media %}
+          <div class="media-files" style="margin-bottom:0.65rem;">
+            {% for f in item.media %}
+              <div class="media-item">
+                {% if f.is_image %}
+                  <a href="{{ url_for('serve_media', media_id=f.id) }}" target="_blank">
+                    <img src="{{ url_for('serve_media', media_id=f.id) }}" alt="{{ f.original_filename }}">
+                  </a>
+                {% elif f.is_video %}
+                  <video controls preload="metadata">
+                    <source src="{{ url_for('serve_media', media_id=f.id) }}" type="{{ f.mime_type or 'video/mp4' }}">
+                  </video>
+                {% endif %}
+                <div class="muted" style="word-break:break-all;">{{ f.original_filename }}</div>
+                <div class="media-actions">
+                  <a class="btn btn-sm" href="{{ url_for('serve_media', media_id=f.id, download=1) }}">Descargar</a>
+                  <form class="inline-form" method="post"
+                        action="{{ url_for('delete_media', task_id=task.id, media_id=f.id) }}"
+                        onsubmit="return confirm('¿Eliminar este archivo?');">
+                    <button class="btn btn-sm" type="submit">Eliminar</button>
+                  </form>
+                </div>
               </div>
-            </div>
-          {% endfor %}
-        </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="muted" style="margin:0 0 0.5rem;">Sin media subida para este item.</p>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('upload_item_media', task_id=task.id, item_id=item.id) }}"
+              enctype="multipart/form-data" class="controls-row">
+          <div class="field" style="margin-bottom:0; flex:1 1 240px;">
+            <input name="files" type="file" {% if item.media_type == 'instagram carrusel' %}multiple{% endif %} required
+                   accept="image/*,video/*">
+          </div>
+          <button class="btn btn-sm btn-primary" type="submit">
+            Subir {% if item.media_type == 'instagram carrusel' %}archivos{% else %}archivo{% endif %}
+          </button>
+        </form>
       </div>
     {% endfor %}
   {% else %}
-    <p class="muted">Aun no se ha subido media a esta tarea.</p>
+    <p class="muted">No hay items de contenido todavia. Un supervisor puede agregar items arriba.</p>
   {% endif %}
 </div>
 {% endblock %}

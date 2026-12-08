@@ -54,19 +54,26 @@ class ContentTrackerTestCase(unittest.TestCase):
     def test_full_workflow_and_permissions(self):
         self._admin_create_users()
 
-        # 1. Supervisor logs in and creates 2 tasks + checklist item
+        # 1. Supervisor logs in and creates 2 tasks + multiple content items on task 1
         self._login("sup1", "pw1")
         r = self.client.post(
             "/tasks",
-            data={"title": "Reel lanzamiento", "description": "Video vertical 30s"},
+            data={"title": "Campaña lanzamiento", "description": "Paquete completo"},
             follow_redirects=True,
         )
         self.assertEqual(r.status_code, 200)
-        self.assertIn(b"Reel lanzamiento", r.data)
+        self.assertIn(b"Campa\xc3\xb1a lanzamiento", r.data)
         self.assertIn(b"no hecho", r.data)
 
-        self.client.post("/tasks/1/items", data={"content": "Grabar intro"})
-        self.client.post("/tasks", data={"title": "Post semanal", "description": "Carrusel"})
+        self.client.post(
+            "/tasks/1/items",
+            data={"media_type": "instagram carrusel", "content": "Carrusel 5 slides"},
+        )
+        self.client.post(
+            "/tasks/1/items",
+            data={"media_type": "story", "content": "Story recordatorio"},
+        )
+        self.client.post("/tasks", data={"title": "Post semanal", "description": "Unico post"})
         self.client.post("/logout")
 
         # 2. Creator logs in
@@ -80,7 +87,7 @@ class ContentTrackerTestCase(unittest.TestCase):
         r = self.client.post("/tasks/1/status", data={"status": "publicado"}, follow_redirects=True)
         self.assertIn(b"Como creador de contenido", r.data)
 
-        # Creator can toggle checklist item
+        # Creator can toggle item done status
         self.client.post("/tasks/1/items/1/toggle")
 
         # Creator can move task to en proceso, then culminado (auto sin revision)
@@ -92,11 +99,10 @@ class ContentTrackerTestCase(unittest.TestCase):
         r = self.client.get("/tasks/1")
         self.assertIn(b"culminado (sin revision)", r.data)
 
-        # Creator uploads instagram carrusel (2 files) + story (1 file)
+        # Creator uploads 2 files directly to item 1 (instagram carrusel) and 1 file to item 2 (story)
         r = self.client.post(
-            "/tasks/1/media",
+            "/tasks/1/items/1/media",
             data={
-                "media_type": "instagram carrusel",
                 "files": [
                     (io.BytesIO(b"fake-img-1"), "slide1.jpg"),
                     (io.BytesIO(b"fake-img-2"), "slide2.png"),
@@ -106,7 +112,17 @@ class ContentTrackerTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(r.status_code, 200)
-        self.assertIn(b"instagram carrusel (2)", r.data)
+        self.assertIn(b"instagram carrusel", r.data)
+        self.assertIn(b"(2 archivos)", r.data)
+
+        r = self.client.post(
+            "/tasks/1/items/2/media",
+            data={"files": [(io.BytesIO(b"fake-story"), "story1.mp4")]},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"story1.mp4", r.data)
 
         r = self.client.get("/media/1")
         self.assertEqual(r.status_code, 200)
@@ -127,18 +143,22 @@ class ContentTrackerTestCase(unittest.TestCase):
         r_asc = self.client.get("/?sort=state_asc")
         self.assertEqual(r_asc.status_code, 200)
         # Task 2 (no hecho, rank 1) should appear before Task 1 (publicado, rank 5)
-        self.assertLess(r_asc.data.index(b"Post semanal"), r_asc.data.index(b"Reel lanzamiento"))
+        self.assertLess(r_asc.data.index(b"Post semanal"), r_asc.data.index(b"Campa\xc3\xb1a lanzamiento"))
 
         r_desc = self.client.get("/?sort=state_desc")
-        self.assertLess(r_desc.data.index(b"Reel lanzamiento"), r_desc.data.index(b"Post semanal"))
+        self.assertLess(r_desc.data.index(b"Campa\xc3\xb1a lanzamiento"), r_desc.data.index(b"Post semanal"))
 
         r_filt = self.client.get("/?state=publicado")
-        self.assertIn(b"Reel lanzamiento", r_filt.data)
+        self.assertIn(b"Campa\xc3\xb1a lanzamiento", r_filt.data)
         self.assertNotIn(b"Post semanal", r_filt.data)
 
-        # Delete task removes its upload directory
+        # Delete item 2 removes its media file while keeping item 1's files
         upload_dir = Path(self.tmpdir.name) / "uploads" / "1"
-        self.assertTrue(upload_dir.exists())
+        self.assertEqual(len(list(upload_dir.iterdir())), 3)
+        self.client.post("/tasks/1/items/2/delete")
+        self.assertEqual(len(list(upload_dir.iterdir())), 2)
+
+        # Delete task removes its upload directory
         self.client.post("/tasks/1/delete")
         self.assertFalse(upload_dir.exists())
 

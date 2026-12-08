@@ -242,7 +242,7 @@ def create_app() -> Flask:
             if task_row is None:
                 abort(404)
 
-            items = conn.execute(
+            item_rows = conn.execute(
                 "SELECT * FROM task_items WHERE task_id = ? ORDER BY id ASC",
                 (task_id,),
             ).fetchall()
@@ -253,7 +253,7 @@ def create_app() -> Flask:
                 FROM task_media m
                 LEFT JOIN users u ON u.id = m.uploaded_by
                 WHERE m.task_id = ?
-                ORDER BY m.created_at DESC, m.id ASC
+                ORDER BY m.created_at ASC, m.id ASC
                 """,
                 (task_id,),
             ).fetchall()
@@ -263,31 +263,23 @@ def create_app() -> Flask:
         task["visual_key"] = vstate["key"]
         task["visual_label"] = vstate["label"]
 
-        # Group media by (media_type, group_id) so carousels stay together
-        media_groups = []
-        group_index = {}
+        media_by_item = {}
         for row in media_rows:
             m = dict(row)
             m["is_image"] = is_image(m["stored_filename"])
             m["is_video"] = is_video(m["stored_filename"])
-            key = m["group_id"] or f"single-{m['id']}"
-            if key not in group_index:
-                group_obj = {
-                    "group_id": key,
-                    "media_type": m["media_type"],
-                    "uploader_name": m["uploader_name"],
-                    "created_at": m["created_at"],
-                    "files": [],
-                }
-                group_index[key] = group_obj
-                media_groups.append(group_obj)
-            group_index[key]["files"].append(m)
+            media_by_item.setdefault(m["item_id"], []).append(m)
+
+        items = []
+        for row in item_rows:
+            it = dict(row)
+            it["media"] = media_by_item.get(it["id"], [])
+            items.append(it)
 
         return render_template(
             "task_detail.html",
             task=task,
             items=items,
-            media_groups=media_groups,
         )
 
     @app.route("/tasks/<int:task_id>/edit", methods=["POST"])
@@ -399,26 +391,31 @@ def create_app() -> Flask:
         return redirect(url_for("dashboard"))
 
     # ------------------------------------------------------------------
-    # Checklist Items
+    # Task Content Items (each item = carrusel / post / video / story)
     # ------------------------------------------------------------------
 
     @app.route("/tasks/<int:task_id>/items", methods=["POST"])
     @supervisor_required
     def add_task_item(task_id: int):
         content = request.form.get("content", "").strip()
+        media_type = request.form.get("media_type", "post").strip()
         if not content:
-            flash("El elemento de la lista no puede estar vacio.", "error")
+            flash("La descripcion del item no puede estar vacia.", "error")
+            return redirect(url_for("task_detail", task_id=task_id))
+        if media_type not in db.VALID_MEDIA_TYPES:
+            flash("Tipo de contenido invalido.", "error")
             return redirect(url_for("task_detail", task_id=task_id))
 
         with db.get_connection() as conn:
             conn.execute(
-                "INSERT INTO task_items (task_id, content) VALUES (?, ?)",
-                (task_id, content),
+                "INSERT INTO task_items (task_id, media_type, content) VALUES (?, ?, ?)",
+                (task_id, media_type, content),
             )
             conn.execute(
                 "UPDATE tasks SET updated_at = datetime('now') WHERE id = ?",
                 (task_id,),
             )
+        flash(f"Item agregado ({media_type}).", "success")
         return redirect(url_for("task_detail", task_id=task_id))
 
     @app.route("/tasks/<int:task_id>/items/<int:item_id>/toggle", methods=["POST"])
@@ -443,6 +440,10 @@ def create_app() -> Flask:
     @supervisor_required
     def delete_task_item(task_id: int, item_id: int):
         with db.get_connection() as conn:
+            media_rows = conn.execute(
+                "SELECT stored_filename FROM task_media WHERE item_id = ? AND task_id = ?",
+                (item_id, task_id),
+            ).fetchall()
             conn.execute(
                 "DELETE FROM task_items WHERE id = ? AND task_id = ?",
                 (item_id, task_id),
@@ -451,20 +452,21 @@ def create_app() -> Flask:
                 "UPDATE tasks SET updated_at = datetime('now') WHERE id = ?",
                 (task_id,),
             )
+
+        task_upload_dir = db.get_data_dir() / "uploads" / str(task_id)
+        for row in media_rows:
+            (task_upload_dir / row["stored_filename"]).unlink(missing_ok=True)
+
+        flash("Item eliminado.", "success")
         return redirect(url_for("task_detail", task_id=task_id))
 
     # ------------------------------------------------------------------
-    # Media Upload & Serving
+    # Media Upload & Serving (scoped per task item)
     # ------------------------------------------------------------------
 
-    @app.route("/tasks/<int:task_id>/media", methods=["POST"])
+    @app.route("/tasks/<int:task_id>/items/<int:item_id>/media", methods=["POST"])
     @login_required
-    def upload_media(task_id: int):
-        media_type = request.form.get("media_type", "").strip()
-        if media_type not in db.VALID_MEDIA_TYPES:
-            flash("Tipo de media invalido.", "error")
-            return redirect(url_for("task_detail", task_id=task_id))
-
+    def upload_item_media(task_id: int, item_id: int):
         files = request.files.getlist("files")
         valid_files = [f for f in files if f and f.filename]
         if not valid_files:
@@ -472,14 +474,18 @@ def create_app() -> Flask:
             return redirect(url_for("task_detail", task_id=task_id))
 
         with db.get_connection() as conn:
-            task = conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
-            if task is None:
+            item = conn.execute(
+                "SELECT id, media_type FROM task_items WHERE id = ? AND task_id = ?",
+                (item_id, task_id),
+            ).fetchone()
+            if item is None:
                 abort(404)
 
+            media_type = item["media_type"]
             task_upload_dir = db.get_data_dir() / "uploads" / str(task_id)
             task_upload_dir.mkdir(parents=True, exist_ok=True)
 
-            group_id = uuid.uuid4().hex if media_type == "instagram carrusel" else ""
+            group_id = uuid.uuid4().hex
             saved_count = 0
             rejected = []
 
@@ -497,13 +503,14 @@ def create_app() -> Flask:
                 conn.execute(
                     """
                     INSERT INTO task_media
-                        (task_id, media_type, group_id, original_filename, stored_filename, mime_type, uploaded_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                        (task_id, item_id, media_type, group_id, original_filename, stored_filename, mime_type, uploaded_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         task_id,
+                        item_id,
                         media_type,
-                        group_id or uuid.uuid4().hex,
+                        group_id,
                         orig_name,
                         stored_name,
                         mime,
@@ -519,7 +526,7 @@ def create_app() -> Flask:
                 )
 
         if saved_count:
-            flash(f"Se subieron {saved_count} archivo(s) ({media_type}).", "success")
+            flash(f"Se subieron {saved_count} archivo(s) al item ({media_type}).", "success")
         if rejected:
             flash(
                 f"Archivos no permitidos ignorados: {', '.join(rejected)}",
