@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Content Tracker{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('dashboard') }}">Content Tracker</a>
+    <nav class="nav-right">
+      {% if current_user %}
+        <span><strong>{{ current_user.username }}</strong></span>
+        <span class="badge badge-role">{{ current_user.role }}</span>
+        <a class="btn btn-sm" href="{{ url_for('dashboard') }}">Dashboard</a>
+        <form class="inline-form" method="post" action="{{ url_for('logout') }}">
+          <button class="btn btn-sm" type="submit">Salir</button>
+        </form>
+      {% endif %}
+      {% if is_admin %}
+        <a class="btn btn-sm" href="{{ url_for('admin_panel') }}">Admin</a>
+        <form class="inline-form" method="post" action="{{ url_for('admin_logout') }}">
+          <button class="btn btn-sm" type="submit">Salir Admin</button>
+        </form>
+      {% else %}
+        <a class="muted" href="{{ url_for('admin_login') }}">Admin</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, msg in messages %}
+          <div class="flash flash-{{ category }}">{{ msg }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

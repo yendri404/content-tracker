@@ -1,0 +1,18 @@
+# Environment & secrets
+.env
+
+# Runtime data (SQLite DB & uploaded media)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

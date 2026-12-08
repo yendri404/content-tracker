@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Content Tracker{% endblock %}
+
+{% block content %}
+<h2 style="margin:0 0 0.75rem;">Dashboard de Tareas</h2>
+
+<!-- Summary counters with distinct color per state -->
+<div class="summary-bar">
+  <a class="summary-pill {% if state_filter == 'all' %}active{% endif %}"
+     href="{{ url_for('dashboard', state='all', sort=sort_by, q=query) }}">
+    <span>Todas</span>
+    <span class="summary-count">{{ total_tasks }}</span>
+  </a>
+  {% for st in visual_states %}
+    <a class="summary-pill state-{{ st.key }} {% if state_filter == st.key %}active{% endif %}"
+       href="{{ url_for('dashboard', state=st.key, sort=sort_by, q=query) }}">
+      <span>{{ st.label }}</span>
+      <span class="summary-count">{{ state_counts[st.key] }}</span>
+    </a>
+  {% endfor %}
+</div>
+
+<!-- Filter & sort controls -->
+<form class="box toolbar" method="get" action="{{ url_for('dashboard') }}">
+  <div class="field">
+    <label for="q">Buscar</label>
+    <input id="q" name="q" type="search" value="{{ query }}" placeholder="Titulo o descripcion...">
+  </div>
+  <div class="field">
+    <label for="state">Filtrar por estado</label>
+    <select id="state" name="state">
+      <option value="all" {% if state_filter == 'all' %}selected{% endif %}>Todos los estados</option>
+      {% for st in visual_states %}
+        <option value="{{ st.key }}" {% if state_filter == st.key %}selected{% endif %}>{{ st.label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="sort">Ordenar por</label>
+    <select id="sort" name="sort">
+      <option value="state_asc" {% if sort_by == 'state_asc' %}selected{% endif %}>Estado (no hecho → publicado)</option>
+      <option value="state_desc" {% if sort_by == 'state_desc' %}selected{% endif %}>Estado (publicado → no hecho)</option>
+      <option value="newest" {% if sort_by == 'newest' %}selected{% endif %}>Mas recientes</option>
+      <option value="oldest" {% if sort_by == 'oldest' %}selected{% endif %}>Mas antiguas</option>
+    </select>
+  </div>
+  <div>
+    <button class="btn btn-primary" type="submit">Aplicar</button>
+    {% if state_filter != 'all' or query or sort_by != 'state_asc' %}
+      <a class="btn" href="{{ url_for('dashboard') }}">Limpiar</a>
+    {% endif %}
+  </div>
+</form>
+
+<!-- Quick create task (supervisors only) -->
+{% if current_user.role == 'supervisor' %}
+<details class="box">
+  <summary style="cursor:pointer; font-weight:600;">+ Nueva tarea</summary>
+  <form method="post" action="{{ url_for('create_task') }}" style="margin-top:0.75rem;">
+    <div class="field">
+      <label for="title">Titulo</label>
+      <input id="title" name="title" type="text" required placeholder="Ej: Carrusel lanzamiento de producto">
+    </div>
+    <div class="field">
+      <label for="description">Descripcion / notas</label>
+      <textarea id="description" name="description" placeholder="Detalles, copy, referencias..."></textarea>
+    </div>
+    <button class="btn btn-primary" type="submit">Crear tarea</button>
+  </form>
+</details>
+{% endif %}
+
+<!-- Task rectangles -->
+{% if tasks %}
+  <div class="task-grid">
+    {% for task in tasks %}
+      <a class="task-card state-{{ task.visual_key }}" href="{{ url_for('task_detail', task_id=task.id) }}">
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:start; gap:0.4rem; margin-bottom:0.4rem;">
+            <span class="badge state-badge state-{{ task.visual_key }}">{{ task.visual_label }}</span>
+            {% if task.reviewed %}
+              <span class="badge badge-reviewed">revisado</span>
+            {% else %}
+              <span class="badge badge-unreviewed">sin revision</span>
+            {% endif %}
+          </div>
+          <h3 class="task-card-title">{{ task.title }}</h3>
+          {% if task.description %}
+            <p class="task-card-desc">{{ task.description }}</p>
+          {% endif %}
+        </div>
+        <div class="task-card-meta">
+          <span>Checklist: {{ task.done_items }}/{{ task.total_items }}</span>
+          <span>Media: {{ task.media_count }}</span>
+        </div>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="box muted">No hay tareas para mostrar con los filtros actuales.</div>
+{% endif %}
+{% endblock %}

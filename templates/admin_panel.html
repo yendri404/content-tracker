@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel - Content Tracker{% endblock %}
+
+{% block content %}
+<h2 style="margin-top:0;">Administracion de Usuarios</h2>
+
+<div class="box">
+  <h3 style="margin-top:0;">Crear usuario</h3>
+  <form method="post" action="{{ url_for('admin_create_user') }}" class="controls-row">
+    <div class="field" style="margin-bottom:0; flex:1 1 180px;">
+      <label for="username">Usuario</label>
+      <input id="username" name="username" type="text" required>
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 180px;">
+      <label for="password">Contraseña</label>
+      <input id="password" name="password" type="password" required>
+    </div>
+    <div class="field" style="margin-bottom:0; flex:1 1 200px;">
+      <label for="role">Rol</label>
+      <select id="role" name="role" required>
+        {% for r in valid_roles %}
+          <option value="{{ r }}">{{ r }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary" type="submit">Crear</button>
+  </form>
+</div>
+
+<div class="box">
+  <h3 style="margin-top:0;">Usuarios existentes ({{ users|length }})</h3>
+  {% if users %}
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Usuario</th>
+          <th>Rol / Nueva contraseña</th>
+          <th>Creado</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+          <tr>
+            <td>{{ u.id }}</td>
+            <td><strong>{{ u.username }}</strong></td>
+            <td>
+              <form method="post" action="{{ url_for('admin_update_user', user_id=u.id) }}" class="controls-row">
+                <select name="role" style="width:auto;">
+                  {% for r in valid_roles %}
+                    <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>
+                  {% endfor %}
+                </select>
+                <input name="password" type="password" placeholder="Nueva contraseña (opcional)" style="width:200px;">
+                <button class="btn btn-sm" type="submit">Guardar</button>
+              </form>
+            </td>
+            <td class="muted">{{ u.created_at }}</td>
+            <td>
+              <form method="post" action="{{ url_for('admin_delete_user', user_id=u.id) }}"
+                    onsubmit="return confirm('¿Eliminar usuario {{ u.username }}?');">
+                <button class="btn btn-danger btn-sm" type="submit">Eliminar</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">No hay usuarios creados todavia.</p>
+  {% endif %}
+</div>
+{% endblock %}
