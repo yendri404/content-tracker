@@ -174,7 +174,7 @@
 </div>
 
 <!-- Add & Drag-and-Drop Media Item popup dialog -->
-<dialog id="add-item-dialog" class="modal">
+<dialog id="add-item-dialog" class="modal modal-upload">
   <div class="modal-head">
     <h3 style="margin:0;">Agregar media</h3>
     <button class="btn btn-sm" type="button" onclick="this.closest('dialog').close()">&times;</button>
@@ -197,8 +197,15 @@
       <label>Archivo(s) (opcional al crear)</label>
       <div id="dropzone" class="dropzone" tabindex="0">
         <input id="dropzone-input" name="files" type="file" multiple accept="image/*,video/*" hidden>
+        <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+          <path d="M20 16.5A4.5 4.5 0 0 0 18 8h-1.26A8 8 0 1 0 4 15.25" />
+          <path d="M8 20h8" />
+        </svg>
         <div class="dropzone-text">
-          <strong>Arrastra y suelta aqui</strong> o haz clic para seleccionar
+          <strong>Arrastra y suelta tus archivos aqui</strong>
+          <span class="muted">o haz clic para seleccionarlos (imagenes o videos)</span>
         </div>
         <div id="dropzone-list" class="dropzone-list muted"></div>
       </div>

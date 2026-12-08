@@ -672,10 +672,20 @@ textarea {
 }
 
 /* Drag & drop zone inside Add Media dialog */
+dialog.modal-upload {
+  width: min(560px, 94vw);
+}
+
 .dropzone {
   border: 2px dashed #cbd5e1;
-  border-radius: 8px;
-  padding: 1.4rem 1rem;
+  border-radius: 12px;
+  min-height: 220px;
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
   text-align: center;
   background: #f8fafc;
   cursor: pointer;
@@ -688,14 +698,25 @@ textarea {
   background: #eff4ff;
 }
 
+.dropzone-icon {
+  width: 52px;
+  height: 52px;
+  color: var(--topbar-bg);
+}
+
 .dropzone-text {
-  font-size: 0.88rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.95rem;
   color: var(--text);
 }
 
 .dropzone-list {
-  margin-top: 0.45rem;
-  font-size: 0.8rem;
+  margin-top: 0.25rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--topbar-bg);
   word-break: break-word;
 }
 
