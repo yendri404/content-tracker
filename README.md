@@ -59,7 +59,7 @@ python db.py init    # Creates/migrates tables immediately
    - `TURSO_AUTH_TOKEN` — your Turso auth token
    - `SECRET_KEY` — any long random string
    - `ADMIN_MASTER_PASSWORD` — password for `/admin`
-3. Deploy. Vercel uses `vercel.json` + `api/index.py` automatically, and tables are created on first request.
+3. Deploy. Vercel auto-detects `app.py` natively as a Flask app (zero-config), and tables are created on first request.
 
 > **Note on uploaded files on Vercel:** Vercel serverless functions have an ephemeral `/tmp` filesystem, so the app defaults `DATA_DIR` to `/tmp/data` on Vercel. Database records persist in Turso, while uploaded media files are temporary unless moved to external object storage (e.g. Vercel Blob or S3).
 
