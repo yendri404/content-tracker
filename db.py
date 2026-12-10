@@ -1,7 +1,11 @@
+import base64
 from contextlib import contextmanager
+import json
 import os
-import sqlite3
 from pathlib import Path
+import sqlite3
+import urllib.error
+import urllib.request
 
 VALID_ROLES = ("supervisor", "creador de contenido")
 VALID_STATUSES = ("no hecho", "en proceso", "culminado", "publicado")
@@ -17,6 +21,57 @@ VISUAL_STATES = (
 )
 VISUAL_STATE_MAP = {s["key"]: s for s in VISUAL_STATES}
 
+SCHEMA_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('supervisor', 'creador de contenido')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'no hecho'
+            CHECK(status IN ('no hecho', 'en proceso', 'culminado', 'publicado')),
+        reviewed INTEGER NOT NULL DEFAULT 0 CHECK(reviewed IN (0, 1)),
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        media_type TEXT NOT NULL DEFAULT 'post'
+            CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
+        content TEXT NOT NULL,
+        is_done INTEGER NOT NULL DEFAULT 0 CHECK(is_done IN (0, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS task_media (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE,
+        media_type TEXT NOT NULL
+            CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
+        group_id TEXT NOT NULL DEFAULT '',
+        original_filename TEXT NOT NULL,
+        stored_filename TEXT NOT NULL,
+        mime_type TEXT NOT NULL DEFAULT '',
+        uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+)
+
 
 def get_visual_state(status: str, reviewed: int) -> dict:
     """Return the visual state metadata for a task based on status + reviewed flag."""
@@ -31,19 +86,246 @@ def get_visual_state(status: str, reviewed: int) -> dict:
     return VISUAL_STATE_MAP["publicado"]
 
 
+def get_turso_config() -> tuple[str, str]:
+    """Return (database_url, auth_token) from environment variables."""
+    url = os.environ.get("TURSO_DATABASE_URL", "").strip()
+    token = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+    return url, token
+
+
+def is_turso_enabled() -> bool:
+    """Return True when TURSO_DATABASE_URL is configured."""
+    url, _ = get_turso_config()
+    return bool(url)
+
+
+def _normalize_turso_http_url(url: str) -> str:
+    """Convert libsql:// or https:// Turso URL to an HTTP base URL."""
+    cleaned = url.strip().rstrip("/")
+    if cleaned.startswith("libsql://"):
+        return "https://" + cleaned[len("libsql://") :]
+    if cleaned.startswith("wss://"):
+        return "https://" + cleaned[len("wss://") :]
+    if cleaned.startswith("ws://"):
+        return "http://" + cleaned[len("ws://") :]
+    return cleaned
+
+
 def get_data_dir() -> Path:
-    data_dir = Path(os.environ.get("DATA_DIR", "./data")).resolve()
-    data_dir.mkdir(parents=True, exist_ok=True)
-    (data_dir / "uploads").mkdir(parents=True, exist_ok=True)
-    return data_dir
+    default_dir = "/tmp/data" if os.environ.get("VERCEL") else "./data"
+    data_dir = Path(os.environ.get("DATA_DIR", default_dir)).resolve()
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "uploads").mkdir(parents=True, exist_ok=True)
+        return data_dir
+    except OSError:
+        # Read-only filesystem fallback (e.g. Vercel with DATA_DIR=./data set)
+        fallback = Path("/tmp/data")
+        fallback.mkdir(parents=True, exist_ok=True)
+        (fallback / "uploads").mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def get_db_path() -> Path:
     return get_data_dir() / "app.db"
 
 
+# ----------------------------------------------------------------------
+# Lightweight Turso HTTP API v2 (Hrana) Client - Zero External Dependencies
+# ----------------------------------------------------------------------
+
+
+class TursoDatabaseError(sqlite3.DatabaseError):
+    """Raised when Turso returns an HTTP or SQL error."""
+
+
+class TursoRow(dict):
+    """Dict-like row compatible with sqlite3.Row (supports name and index lookup)."""
+
+    def __init__(self, columns: list[str], values: list):
+        super().__init__(zip(columns, values))
+        self._values = tuple(values)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class TursoCursor:
+    """Cursor wrapper compatible with the subset of sqlite3.Cursor used by the app."""
+
+    def __init__(self, rows: list[TursoRow], lastrowid: int | None = None, rowcount: int = 0):
+        self._rows = rows
+        self._index = 0
+        self.lastrowid = lastrowid
+        self.rowcount = rowcount
+
+    def fetchone(self) -> TursoRow | None:
+        if self._index >= len(self._rows):
+            return None
+        row = self._rows[self._index]
+        self._index += 1
+        return row
+
+    def fetchall(self) -> list[TursoRow]:
+        remaining = self._rows[self._index :]
+        self._index = len(self._rows)
+        return remaining
+
+
+def _encode_turso_arg(value) -> dict:
+    if value is None:
+        return {"type": "null"}
+    if isinstance(value, bool):
+        return {"type": "integer", "value": "1" if value else "0"}
+    if isinstance(value, int):
+        return {"type": "integer", "value": str(value)}
+    if isinstance(value, float):
+        return {"type": "float", "value": value}
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return {
+            "type": "blob",
+            "base64": base64.b64encode(bytes(value)).decode("ascii"),
+        }
+    return {"type": "text", "value": str(value)}
+
+
+def _decode_turso_cell(cell: dict):
+    cell_type = cell.get("type")
+    if cell_type == "null":
+        return None
+    if cell_type == "integer":
+        return int(cell["value"])
+    if cell_type == "float":
+        return float(cell["value"])
+    if cell_type == "text":
+        return str(cell["value"])
+    if cell_type == "blob":
+        return base64.b64decode(cell["base64"])
+    return cell.get("value")
+
+
+class TursoConnection:
+    """SQLite-compatible connection backed by Turso's Hrana HTTP v2 (/v2/pipeline)."""
+
+    def __init__(self, url: str, auth_token: str = "", timeout: float = 15.0):
+        self._base_url = _normalize_turso_http_url(url)
+        self._auth_token = auth_token
+        self._timeout = timeout
+        self._baton: str | None = None
+        self._fk_initialized = False
+
+    def _pipeline(self, requests_payload: list[dict]) -> list[dict]:
+        endpoint = f"{self._base_url}/v2/pipeline"
+        body = json.dumps(
+            {
+                "baton": self._baton,
+                "requests": requests_payload,
+            }
+        ).encode("utf-8")
+
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        if self._auth_token:
+            headers["Authorization"] = f"Bearer {self._auth_token}"
+
+        req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise TursoDatabaseError(
+                f"Turso HTTP {exc.code} error: {detail}"
+            ) from exc
+        except urllib.error.URLError as exc:
+            raise TursoDatabaseError(f"Turso connection error: {exc.reason}") from exc
+
+        if data.get("base_url"):
+            self._base_url = data["base_url"].rstrip("/")
+        self._baton = data.get("baton")
+
+        results = data.get("results", [])
+        for res in results:
+            if res.get("type") == "error":
+                err = res.get("error", {})
+                msg = err.get("message", "Unknown Turso SQL error")
+                code = err.get("code", "")
+                raise TursoDatabaseError(f"{code}: {msg}" if code else msg)
+        return results
+
+    def execute(self, sql: str, params=()) -> TursoCursor:
+        stmt: dict = {"sql": sql}
+        if params:
+            stmt["args"] = [_encode_turso_arg(p) for p in params]
+
+        reqs = []
+        if not self._fk_initialized:
+            reqs.append({"type": "execute", "stmt": {"sql": "PRAGMA foreign_keys = ON;"}})
+            self._fk_initialized = True
+        reqs.append({"type": "execute", "stmt": stmt})
+
+        results = self._pipeline(reqs)
+        exec_result = results[-1]["response"]["result"]
+
+        columns = [col.get("name") or f"col_{i}" for i, col in enumerate(exec_result.get("cols", []))]
+        rows = [
+            TursoRow(columns, [_decode_turso_cell(cell) for cell in raw_row])
+            for raw_row in exec_result.get("rows", [])
+        ]
+
+        raw_lastrowid = exec_result.get("last_insert_rowid")
+        lastrowid = int(raw_lastrowid) if raw_lastrowid is not None else None
+        rowcount = int(exec_result.get("affected_row_count", 0))
+        return TursoCursor(rows=rows, lastrowid=lastrowid, rowcount=rowcount)
+
+    def executescript(self, sql_script: str) -> None:
+        statements = [s.strip() for s in sql_script.split(";") if s.strip()]
+        if not statements:
+            return
+        reqs = []
+        if not self._fk_initialized:
+            reqs.append({"type": "execute", "stmt": {"sql": "PRAGMA foreign_keys = ON;"}})
+            self._fk_initialized = True
+        for stmt in statements:
+            reqs.append({"type": "execute", "stmt": {"sql": stmt}})
+        self._pipeline(reqs)
+
+    def commit(self) -> None:
+        # Turso HTTP statements commit automatically on execution.
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def close(self) -> None:
+        if self._baton is not None:
+            try:
+                self._pipeline([{"type": "close"}])
+            except Exception:
+                pass
+            finally:
+                self._baton = None
+
+
 @contextmanager
 def get_connection():
+    if is_turso_enabled():
+        url, token = get_turso_config()
+        conn = TursoConnection(url=url, auth_token=token)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return
+
     conn = sqlite3.connect(get_db_path())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -57,7 +339,7 @@ def get_connection():
         conn.close()
 
 
-def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
+def _column_exists(conn, table: str, column: str) -> bool:
     cols = conn.execute(f"PRAGMA table_info({table})").fetchall()
     return any(c["name"] == column for c in cols)
 
@@ -65,55 +347,9 @@ def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
 def init_db() -> None:
     """Create tables if they do not exist and apply lightweight migrations."""
     with get_connection() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('supervisor', 'creador de contenido')),
-                created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
+        conn.executescript(";\n".join(SCHEMA_STATEMENTS) + ";")
 
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'no hecho'
-                    CHECK(status IN ('no hecho', 'en proceso', 'culminado', 'publicado')),
-                reviewed INTEGER NOT NULL DEFAULT 0 CHECK(reviewed IN (0, 1)),
-                created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS task_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-                media_type TEXT NOT NULL DEFAULT 'post'
-                    CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
-                content TEXT NOT NULL,
-                is_done INTEGER NOT NULL DEFAULT 0 CHECK(is_done IN (0, 1)),
-                created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE TABLE IF NOT EXISTS task_media (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-                item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE,
-                media_type TEXT NOT NULL
-                    CHECK(media_type IN ('instagram carrusel', 'post', 'video', 'story')),
-                group_id TEXT NOT NULL DEFAULT '',
-                original_filename TEXT NOT NULL,
-                stored_filename TEXT NOT NULL,
-                mime_type TEXT NOT NULL DEFAULT '',
-                uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                created_at TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            """
-        )
-
-        # Lightweight auto-migration for existing local databases
+        # Lightweight auto-migration for existing databases
         if not _column_exists(conn, "task_items", "media_type"):
             conn.execute(
                 "ALTER TABLE task_items ADD COLUMN media_type TEXT NOT NULL DEFAULT 'post'"
@@ -122,3 +358,34 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE task_media ADD COLUMN item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE"
             )
+
+
+def _cli() -> None:
+    import sys
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    command = sys.argv[1] if len(sys.argv) > 1 else "check"
+
+    if command == "check":
+        if is_turso_enabled():
+            url, token = get_turso_config()
+            print(f"Backend: Turso ({_normalize_turso_http_url(url)})")
+            print(f"Auth token configured: {'yes' if token else 'NO (missing TURSO_AUTH_TOKEN)'}")
+        else:
+            print(f"Backend: Local SQLite ({get_db_path()})")
+
+        with get_connection() as conn:
+            row = conn.execute("SELECT 1 AS ok").fetchone()
+            print(f"Connection test: OK (SELECT 1 -> {row['ok']})")
+    elif command == "init":
+        init_db()
+        backend = "Turso" if is_turso_enabled() else f"Local SQLite ({get_db_path()})"
+        print(f"Schema initialized on {backend}.")
+    else:
+        print("Usage: python db.py [check|init]")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    _cli()

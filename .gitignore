@@ -1,5 +1,6 @@
 # Environment & secrets
 .env
+.vercel
 
 # Runtime data (SQLite DB & uploaded media)
 data/

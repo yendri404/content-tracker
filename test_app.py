@@ -1,8 +1,10 @@
 import io
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import db
 from app import create_app
@@ -11,6 +13,8 @@ from app import create_app
 class ContentTrackerTestCase(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.TemporaryDirectory()
+        self._prev_turso_url = os.environ.pop("TURSO_DATABASE_URL", None)
+        self._prev_turso_token = os.environ.pop("TURSO_AUTH_TOKEN", None)
         os.environ["DATA_DIR"] = self.tmpdir.name
         os.environ["ADMIN_MASTER_PASSWORD"] = "test-master-pass"
         os.environ["SECRET_KEY"] = "test-secret"
@@ -19,6 +23,10 @@ class ContentTrackerTestCase(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self):
+        if self._prev_turso_url is not None:
+            os.environ["TURSO_DATABASE_URL"] = self._prev_turso_url
+        if self._prev_turso_token is not None:
+            os.environ["TURSO_AUTH_TOKEN"] = self._prev_turso_token
         self.tmpdir.cleanup()
 
     def _admin_create_users(self):
@@ -183,6 +191,156 @@ class ContentTrackerTestCase(unittest.TestCase):
         # Delete task removes its entire task_1 folder
         self.client.post("/tasks/1/delete")
         self.assertFalse(task_dir.exists())
+
+
+class TursoBackendTestCase(unittest.TestCase):
+    def setUp(self):
+        self._env_backup = {
+            k: os.environ.get(k)
+            for k in ("TURSO_DATABASE_URL", "TURSO_AUTH_TOKEN", "VERCEL", "DATA_DIR")
+        }
+
+    def tearDown(self):
+        for k, v in self._env_backup.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_url_normalization_and_env_detection(self):
+        os.environ.pop("TURSO_DATABASE_URL", None)
+        self.assertFalse(db.is_turso_enabled())
+
+        os.environ["TURSO_DATABASE_URL"] = "libsql://my-db-org.turso.io/"
+        os.environ["TURSO_AUTH_TOKEN"] = "secret-token"
+        self.assertTrue(db.is_turso_enabled())
+        self.assertEqual(
+            db._normalize_turso_http_url("libsql://my-db-org.turso.io/"),
+            "https://my-db-org.turso.io",
+        )
+        self.assertEqual(
+            db._normalize_turso_http_url("https://my-db-org.turso.io/"),
+            "https://my-db-org.turso.io",
+        )
+
+    def test_turso_pipeline_execute_baton_and_close(self):
+        os.environ["TURSO_DATABASE_URL"] = "libsql://demo-org.turso.io"
+        os.environ["TURSO_AUTH_TOKEN"] = "tok_123"
+
+        captured_calls = []
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def read(self):
+                return json.dumps(self._payload).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        responses = iter(
+            [
+                {
+                    "baton": "baton-1",
+                    "base_url": None,
+                    "results": [
+                        {"type": "ok", "response": {"type": "execute", "result": {"cols": [], "rows": []}}},
+                        {
+                            "type": "ok",
+                            "response": {
+                                "type": "execute",
+                                "result": {
+                                    "cols": [
+                                        {"name": "id", "decltype": "INTEGER"},
+                                        {"name": "username", "decltype": "TEXT"},
+                                    ],
+                                    "rows": [
+                                        [
+                                            {"type": "integer", "value": "7"},
+                                            {"type": "text", "value": "alice"},
+                                        ]
+                                    ],
+                                    "affected_row_count": 1,
+                                    "last_insert_rowid": "7",
+                                },
+                            },
+                        },
+                    ],
+                },
+                {
+                    "baton": None,
+                    "base_url": None,
+                    "results": [{"type": "ok", "response": {"type": "close"}}],
+                },
+            ]
+        )
+
+        def fake_urlopen(req, timeout=15.0):
+            captured_calls.append(
+                {
+                    "url": req.full_url,
+                    "auth": req.headers.get("Authorization"),
+                    "body": json.loads(req.data.decode("utf-8")),
+                }
+            )
+            return FakeResponse(next(responses))
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            with db.get_connection() as conn:
+                cur = conn.execute(
+                    "SELECT id, username FROM users WHERE id = ? AND active = ?",
+                    (7, True),
+                )
+                row = cur.fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual(row["id"], 7)
+                self.assertEqual(row["username"], "alice")
+                self.assertEqual(row[1], "alice")
+                self.assertEqual(dict(row), {"id": 7, "username": "alice"})
+                self.assertEqual(cur.lastrowid, 7)
+                self.assertEqual(cur.rowcount, 1)
+
+        # First call: PRAGMA foreign_keys + SELECT; second call: close stream with baton-1
+        self.assertEqual(len(captured_calls), 2)
+        self.assertEqual(captured_calls[0]["url"], "https://demo-org.turso.io/v2/pipeline")
+        self.assertEqual(captured_calls[0]["auth"], "Bearer tok_123")
+        self.assertEqual(captured_calls[0]["body"]["requests"][0]["stmt"]["sql"], "PRAGMA foreign_keys = ON;")
+        self.assertEqual(
+            captured_calls[0]["body"]["requests"][1]["stmt"]["args"],
+            [{"type": "integer", "value": "7"}, {"type": "integer", "value": "1"}],
+        )
+        self.assertEqual(captured_calls[1]["body"]["baton"], "baton-1")
+        self.assertEqual(captured_calls[1]["body"]["requests"], [{"type": "close"}])
+
+    def test_turso_sql_error_raises_database_error(self):
+        os.environ["TURSO_DATABASE_URL"] = "libsql://demo-org.turso.io"
+        os.environ["TURSO_AUTH_TOKEN"] = "tok_123"
+
+        class FakeErrorResponse:
+            def read(self):
+                return json.dumps(
+                    {
+                        "baton": None,
+                        "results": [
+                            {"type": "error", "error": {"code": "SQLITE_CONSTRAINT", "message": "UNIQUE constraint failed"}}
+                        ],
+                    }
+                ).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch("urllib.request.urlopen", return_value=FakeErrorResponse()):
+            with self.assertRaises(db.TursoDatabaseError):
+                with db.get_connection() as conn:
+                    conn.execute("INSERT INTO users (username) VALUES (?)", ("dup",))
 
 
 if __name__ == "__main__":
