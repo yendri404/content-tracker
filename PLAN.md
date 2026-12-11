@@ -1,4 +1,4 @@
-# Content Tracker — Implementation Plan
+# Zenda Tracker — Implementation Plan
 
 ## Stack & Deployment
 - **Stack:** Python + Flask + SQLite (`sqlite3` or Turso HTTP API v2 via `/v2/pipeline`) + Jinja2 + vanilla CSS/JS.

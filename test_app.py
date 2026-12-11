@@ -895,7 +895,12 @@ class ContentTrackerTestCase(unittest.TestCase):
         for line in white_lines:
             self.assertTrue(line.startswith("color:"), f"Unexpected #ffffff usage: {line}")
 
-        # Verify templates render new UI hooks cleanly
+        # Verify templates render new UI hooks cleanly and show Zenda Tracker branding
+        r_login = self.client.get("/login")
+        self.assertEqual(r_login.status_code, 200)
+        self.assertIn(b"Zenda Tracker", r_login.data)
+        self.assertNotIn(b"Content Tracker", r_login.data)
+
         self._admin_create_users()
         self._login("sup1", "pw1")
         self.client.post(
@@ -904,6 +909,8 @@ class ContentTrackerTestCase(unittest.TestCase):
         )
         r_dash = self.client.get("/")
         self.assertEqual(r_dash.status_code, 200)
+        self.assertIn(b"Zenda Tracker", r_dash.data)
+        self.assertNotIn(b"Content Tracker", r_dash.data)
         dash_html = r_dash.data.decode("utf-8")
         self.assertIn('class="empresa-select"', dash_html)
         self.assertIn('class="badge badge-empresa"', dash_html)

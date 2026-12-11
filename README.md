@@ -1,4 +1,4 @@
-# Content Tracker
+# Zenda Tracker
 
 Simple, portable Flask + SQLite web app for tracking social media content creation tasks and storing uploaded media.
 
