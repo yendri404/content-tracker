@@ -23,6 +23,7 @@
     <div class="box detail-header state-{{ task.visual_key }}">
       <div style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.5rem;">
         <span class="badge state-badge state-{{ task.visual_key }}">{{ task.visual_label }}</span>
+        <span class="badge badge-empresa">{{ task.empresa_name or 'general' }}</span>
         {% if task.reviewed %}
           <span class="badge badge-reviewed">revisado</span>
         {% else %}
@@ -278,6 +279,20 @@
       <input id="edit-title" name="title" type="text" value="{{ task.title }}" required>
     </div>
     <div class="field">
+      <label for="edit-empresa-select">Empresa</label>
+      <select id="edit-empresa-select" name="empresa_id" required>
+        {% for emp in empresas %}
+          <option value="{{ emp.id }}" {% if task.empresa_id is not none and task.empresa_id|string == emp.id|string %}selected{% endif %}>{{ emp.name }}</option>
+        {% endfor %}
+        <option value="__new__">+ Agregar nueva empresa...</option>
+      </select>
+    </div>
+    <div class="field new-empresa-wrap" id="edit-empresa-wrap" hidden>
+      <label for="edit-empresa-input">Nueva empresa</label>
+      <input id="edit-empresa-input" name="new_empresa" type="text" placeholder="Ej: acme corp" disabled>
+      <span class="muted field-hint">Se procesa en minusculas para evitar duplicados.</span>
+    </div>
+    <div class="field">
       <label for="edit-desc">Descripcion</label>
       <textarea id="edit-desc" name="description">{{ task.description }}</textarea>
     </div>
@@ -287,5 +302,32 @@
     </div>
   </form>
 </dialog>
+<script>
+(function () {
+  const select = document.getElementById("edit-empresa-select");
+  const wrap = document.getElementById("edit-empresa-wrap");
+  const input = document.getElementById("edit-empresa-input");
+  if (!select || !wrap || !input) return;
+
+  function syncEditEmpresa(shouldFocus) {
+    if (select.options.length === 1 && select.options[0].value === "__new__") {
+      select.value = "__new__";
+    }
+    const isNew = select.value === "__new__";
+    wrap.hidden = !isNew;
+    input.disabled = !isNew;
+    input.required = isNew;
+    if (isNew) {
+      if (shouldFocus) input.focus();
+    } else {
+      input.value = "";
+    }
+  }
+
+  select.addEventListener("change", () => syncEditEmpresa(true));
+  window.addEventListener("pageshow", () => syncEditEmpresa(false));
+  syncEditEmpresa(false);
+})();
+</script>
 {% endif %}
 {% endblock %}

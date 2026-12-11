@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import hmac
 import mimetypes
 import os
@@ -48,7 +49,18 @@ def create_app() -> Flask:
     max_mb = int(os.environ.get("MAX_UPLOAD_MB", "100"))
     app.config["MAX_CONTENT_LENGTH"] = max_mb * 1024 * 1024
 
+    def _ensure_monthly_cleanup() -> None:
+        current_month = datetime.now(timezone.utc).strftime("%Y-%m")
+        if app.config.get("_LAST_CLEANUP_MONTH") != current_month:
+            db.run_monthly_cleanup(force=False)
+            app.config["_LAST_CLEANUP_MONTH"] = current_month
+
     db.init_db()
+    _ensure_monthly_cleanup()
+
+    @app.before_request
+    def run_monthly_cleanup_if_needed():
+        _ensure_monthly_cleanup()
 
     @app.before_request
     def load_logged_in_user():
@@ -113,6 +125,29 @@ def create_app() -> Flask:
     def is_video(filename: str) -> bool:
         return "." in filename and filename.rsplit(".", 1)[1].lower() in VIDEO_EXTENSIONS
 
+    def _resolve_empresa_id(
+        conn, empresa_id_raw: str, new_empresa_raw: str
+    ) -> tuple[int | None, str | None]:
+        empresa_id_raw = (empresa_id_raw or "").strip()
+        new_empresa_raw = new_empresa_raw or ""
+        if empresa_id_raw == "__new__" or (not empresa_id_raw and new_empresa_raw.strip()):
+            if not db.normalize_empresa_name(new_empresa_raw):
+                return None, "El nombre de la empresa es obligatorio."
+            emp = db.get_or_create_empresa(conn, new_empresa_raw)
+            return emp["id"], None
+
+        try:
+            emp_id = int(empresa_id_raw)
+        except (TypeError, ValueError):
+            return None, "Debes seleccionar una empresa valida."
+        if emp_id <= 0:
+            return None, "Debes seleccionar una empresa valida."
+
+        row = conn.execute("SELECT id FROM empresas WHERE id = ?", (emp_id,)).fetchone()
+        if row is None:
+            return None, "Debes seleccionar una empresa valida."
+        return row["id"], None
+
     # ------------------------------------------------------------------
     # User Authentication
     # ------------------------------------------------------------------
@@ -151,6 +186,7 @@ def create_app() -> Flask:
     @login_required
     def dashboard():
         state_filter = request.args.get("state", "all")
+        empresa_filter = request.args.get("empresa", "all").strip() or "all"
         sort_by = request.args.get("sort", "state_asc")
         query = request.args.get("q", "").strip().lower()
 
@@ -160,28 +196,41 @@ def create_app() -> Flask:
                 SELECT
                     t.*,
                     u.username AS creator_name,
+                    e.name AS empresa_name,
                     (SELECT COUNT(*) FROM task_items ti WHERE ti.task_id = t.id) AS total_items,
                     (SELECT COUNT(*) FROM task_items ti WHERE ti.task_id = t.id AND ti.is_done = 1) AS done_items,
                     (SELECT COUNT(*) FROM task_media tm WHERE tm.task_id = t.id) AS media_count
                 FROM tasks t
                 LEFT JOIN users u ON u.id = t.created_by
+                LEFT JOIN empresas e ON e.id = t.empresa_id
                 ORDER BY t.updated_at DESC, t.id DESC
                 """
             ).fetchall()
+            empresas = db.list_empresas(conn)
 
         state_counts = {s["key"]: 0 for s in db.VISUAL_STATES}
-        tasks = []
+        empresa_rows = []
         for row in rows:
             item = dict(row)
+            if empresa_filter != "all" and str(item["empresa_id"]) != empresa_filter:
+                continue
             vstate = db.get_visual_state(item["status"], item["reviewed"])
             item["visual_key"] = vstate["key"]
             item["visual_label"] = vstate["label"]
             item["visual_rank"] = vstate["rank"]
             state_counts[vstate["key"]] += 1
+            empresa_rows.append(item)
 
+        tasks = []
+        for item in empresa_rows:
             if state_filter != "all" and item["visual_key"] != state_filter:
                 continue
-            if query and query not in item["title"].lower() and query not in item["description"].lower():
+            if (
+                query
+                and query not in item["title"].lower()
+                and query not in item["description"].lower()
+                and query not in (item["empresa_name"] or "").lower()
+            ):
                 continue
             tasks.append(item)
 
@@ -197,9 +246,11 @@ def create_app() -> Flask:
         return render_template(
             "dashboard.html",
             tasks=tasks,
-            total_tasks=len(rows),
+            total_tasks=len(empresa_rows),
             state_counts=state_counts,
             state_filter=state_filter,
+            empresa_filter=empresa_filter,
+            empresas=empresas,
             sort_by=sort_by,
             query=request.args.get("q", "").strip(),
         )
@@ -209,17 +260,24 @@ def create_app() -> Flask:
     def create_task():
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
+        empresa_id_raw = request.form.get("empresa_id", "").strip()
+        new_empresa_raw = request.form.get("new_empresa", "")
         if not title:
             flash("El titulo de la tarea es obligatorio.", "error")
             return redirect(url_for("dashboard"))
 
         with db.get_connection() as conn:
+            empresa_id, err = _resolve_empresa_id(conn, empresa_id_raw, new_empresa_raw)
+            if err:
+                flash(err, "error")
+                return redirect(url_for("dashboard"))
+
             cur = conn.execute(
                 """
-                INSERT INTO tasks (title, description, status, reviewed, created_by)
-                VALUES (?, ?, 'no hecho', 0, ?)
+                INSERT INTO tasks (title, description, empresa_id, status, reviewed, created_by)
+                VALUES (?, ?, ?, 'no hecho', 0, ?)
                 """,
-                (title, description, g.user["id"]),
+                (title, description, empresa_id, g.user["id"]),
             )
             task_id = cur.lastrowid
 
@@ -232,15 +290,18 @@ def create_app() -> Flask:
         with db.get_connection() as conn:
             task_row = conn.execute(
                 """
-                SELECT t.*, u.username AS creator_name
+                SELECT t.*, u.username AS creator_name, e.name AS empresa_name
                 FROM tasks t
                 LEFT JOIN users u ON u.id = t.created_by
+                LEFT JOIN empresas e ON e.id = t.empresa_id
                 WHERE t.id = ?
                 """,
                 (task_id,),
             ).fetchone()
             if task_row is None:
                 abort(404)
+
+            empresas = db.list_empresas(conn)
 
             item_rows = conn.execute(
                 "SELECT * FROM task_items WHERE task_id = ? ORDER BY id ASC",
@@ -280,6 +341,7 @@ def create_app() -> Flask:
             "task_detail.html",
             task=task,
             items=items,
+            empresas=empresas,
         )
 
     @app.route("/tasks/<int:task_id>/edit", methods=["POST"])
@@ -287,18 +349,25 @@ def create_app() -> Flask:
     def edit_task(task_id: int):
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
+        empresa_id_raw = request.form.get("empresa_id", "").strip()
+        new_empresa_raw = request.form.get("new_empresa", "")
         if not title:
             flash("El titulo no puede estar vacio.", "error")
             return redirect(url_for("task_detail", task_id=task_id))
 
         with db.get_connection() as conn:
+            empresa_id, err = _resolve_empresa_id(conn, empresa_id_raw, new_empresa_raw)
+            if err:
+                flash(err, "error")
+                return redirect(url_for("task_detail", task_id=task_id))
+
             conn.execute(
                 """
                 UPDATE tasks
-                SET title = ?, description = ?, updated_at = datetime('now')
+                SET title = ?, description = ?, empresa_id = ?, updated_at = datetime('now')
                 WHERE id = ?
                 """,
-                (title, description, task_id),
+                (title, description, empresa_id, task_id),
             )
         flash("Tarea actualizada.", "success")
         return redirect(url_for("task_detail", task_id=task_id))
@@ -682,7 +751,23 @@ def create_app() -> Flask:
             users = conn.execute(
                 "SELECT id, username, role, created_at FROM users ORDER BY id ASC"
             ).fetchall()
-        return render_template("admin_panel.html", users=users)
+            cleanup_status = db.get_cleanup_status(conn)
+        return render_template(
+            "admin_panel.html",
+            users=users,
+            cleanup_status=cleanup_status,
+        )
+
+    @app.route("/admin/cleanup", methods=["POST"])
+    @admin_required
+    def admin_run_cleanup():
+        result = db.run_monthly_cleanup(force=True)
+        app.config["_LAST_CLEANUP_MONTH"] = result["month"]
+        flash(
+            f"Limpieza mensual ejecutada: {result['deleted_count']} tarea(s) publicada(s) eliminada(s).",
+            "success",
+        )
+        return redirect(url_for("admin_panel"))
 
     @app.route("/admin/users", methods=["POST"])
     @admin_required

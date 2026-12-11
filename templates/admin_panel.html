@@ -76,4 +76,24 @@
     <p class="muted">No hay usuarios creados todavia.</p>
   {% endif %}
 </div>
+
+<div class="box cleanup-box">
+  <h3 style="margin-top:0;">Limpieza mensual</h3>
+  <p class="muted" style="margin-top:0;">
+    Las tareas en estado <strong>publicado</strong> de meses anteriores (junto con sus archivos multimedia subidos) se eliminan automaticamente una vez al mes.
+  </p>
+  <div class="cleanup-row">
+    <div class="muted">
+      <span>Ultimo mes ejecutado: <strong>{{ cleanup_status.last_month or 'Nunca' }}</strong></span>
+      &middot;
+      <span>Ultima ejecucion: <strong>{{ cleanup_status.last_at or '—' }}</strong></span>
+      &middot;
+      <span>Tareas eliminadas: <strong>{{ cleanup_status.last_deleted or 0 }}</strong></span>
+    </div>
+    <form method="post" action="{{ url_for('admin_run_cleanup') }}"
+          onsubmit="return confirm('¿Ejecutar la limpieza mensual de tareas publicadas de meses anteriores?');">
+      <button class="btn btn-danger" type="submit">Ejecutar limpieza ahora</button>
+    </form>
+  </div>
+</div>
 {% endblock %}

@@ -1,8 +1,10 @@
 import base64
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import urllib.error
 import urllib.request
@@ -32,10 +34,25 @@ SCHEMA_STATEMENTS = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS empresas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT NOT NULL,
         description TEXT NOT NULL DEFAULT '',
+        empresa_id INTEGER NOT NULL REFERENCES empresas(id) ON DELETE RESTRICT,
         status TEXT NOT NULL DEFAULT 'no hecho'
             CHECK(status IN ('no hecho', 'en proceso', 'culminado', 'publicado')),
         reviewed INTEGER NOT NULL DEFAULT 0 CHECK(reviewed IN (0, 1)),
@@ -358,6 +375,160 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE task_media ADD COLUMN item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE"
             )
+        if not _column_exists(conn, "tasks", "empresa_id"):
+            conn.execute(
+                "ALTER TABLE tasks ADD COLUMN empresa_id INTEGER REFERENCES empresas(id)"
+            )
+
+        conn.execute("INSERT OR IGNORE INTO empresas (name) VALUES ('general')")
+        general_row = conn.execute(
+            "SELECT id FROM empresas WHERE name = 'general'"
+        ).fetchone()
+        if general_row is not None:
+            conn.execute(
+                "UPDATE tasks SET empresa_id = ? WHERE empresa_id IS NULL",
+                (general_row["id"],),
+            )
+
+
+def normalize_empresa_name(raw_name: str) -> str:
+    """Normalize an empresa name by trimming, lowercasing, and collapsing whitespace."""
+    return " ".join((raw_name or "").strip().lower().split())
+
+
+def get_or_create_empresa(conn, raw_name: str) -> dict:
+    """Return an existing empresa by normalized name, creating it if needed."""
+    name = normalize_empresa_name(raw_name)
+    if not name:
+        raise ValueError("Empresa name cannot be empty.")
+    conn.execute("INSERT OR IGNORE INTO empresas (name) VALUES (?)", (name,))
+    row = conn.execute(
+        "SELECT id, name, created_at FROM empresas WHERE name = ?", (name,)
+    ).fetchone()
+    return dict(row)
+
+
+def list_empresas(conn) -> list[dict]:
+    """Return all empresas ordered alphabetically by name."""
+    rows = conn.execute(
+        "SELECT id, name, created_at FROM empresas ORDER BY name ASC"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_cleanup_status(conn) -> dict:
+    """Return metadata about the most recent monthly cleanup run."""
+    rows = conn.execute(
+        """
+        SELECT key, value
+        FROM app_meta
+        WHERE key IN ('last_cleanup_month', 'last_cleanup_at', 'last_cleanup_deleted')
+        """
+    ).fetchall()
+    meta = {row["key"]: row["value"] for row in rows}
+    last_month = meta.get("last_cleanup_month") or None
+    last_at = meta.get("last_cleanup_at") or None
+    raw_deleted = meta.get("last_cleanup_deleted")
+    try:
+        last_deleted = int(raw_deleted) if raw_deleted not in (None, "") else 0
+    except (TypeError, ValueError):
+        last_deleted = 0
+    return {
+        "last_month": last_month,
+        "last_at": last_at,
+        "last_deleted": last_deleted,
+    }
+
+
+def _normalize_utc_datetime(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc)
+
+
+def run_monthly_cleanup(force: bool = False, now: datetime | None = None) -> dict:
+    """Delete published tasks from previous UTC months and their uploaded media."""
+    utc_now = _normalize_utc_datetime(now)
+    current_month = utc_now.strftime("%Y-%m")
+    month_start = utc_now.strftime("%Y-%m-01 00:00:00")
+    now_str = utc_now.strftime("%Y-%m-%d %H:%M:%S")
+
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO app_meta (key, value) VALUES ('last_cleanup_month', '')"
+        )
+        if not force:
+            cur = conn.execute(
+                """
+                UPDATE app_meta
+                SET value = ?, updated_at = datetime('now')
+                WHERE key = 'last_cleanup_month' AND value != ?
+                """,
+                (current_month, current_month),
+            )
+            if cur.rowcount == 0:
+                return {
+                    "ran": False,
+                    "month": current_month,
+                    "deleted_count": 0,
+                    "deleted_ids": [],
+                }
+        else:
+            conn.execute(
+                """
+                INSERT INTO app_meta (key, value, updated_at)
+                VALUES ('last_cleanup_month', ?, datetime('now'))
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = datetime('now')
+                """,
+                (current_month,),
+            )
+
+        rows = conn.execute(
+            "SELECT id FROM tasks WHERE status = 'publicado' AND updated_at < ? ORDER BY id ASC",
+            (month_start,),
+        ).fetchall()
+        deleted_ids = [r["id"] for r in rows]
+
+        if deleted_ids:
+            for i in range(0, len(deleted_ids), 500):
+                chunk = tuple(deleted_ids[i : i + 500])
+                placeholders = ",".join("?" for _ in chunk)
+                conn.execute(
+                    f"DELETE FROM tasks WHERE id IN ({placeholders})", chunk
+                )
+
+        for meta_key, meta_val in (
+            ("last_cleanup_at", now_str),
+            ("last_cleanup_deleted", str(len(deleted_ids))),
+        ):
+            conn.execute(
+                """
+                INSERT INTO app_meta (key, value, updated_at)
+                VALUES (?, ?, datetime('now'))
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = datetime('now')
+                """,
+                (meta_key, meta_val),
+            )
+
+    if deleted_ids:
+        uploads_dir = get_data_dir() / "uploads"
+        for tid in deleted_ids:
+            for folder in (uploads_dir / f"task_{tid}", uploads_dir / str(tid)):
+                if folder.exists():
+                    shutil.rmtree(folder, ignore_errors=True)
+
+    return {
+        "ran": True,
+        "month": current_month,
+        "deleted_count": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+    }
 
 
 def _cli() -> None:
@@ -382,8 +553,14 @@ def _cli() -> None:
         init_db()
         backend = "Turso" if is_turso_enabled() else f"Local SQLite ({get_db_path()})"
         print(f"Schema initialized on {backend}.")
+    elif command == "cleanup":
+        init_db()
+        result = run_monthly_cleanup(force=True)
+        print(
+            f"Monthly cleanup ({result['month']}): deleted {result['deleted_count']} published task(s)."
+        )
     else:
-        print("Usage: python db.py [check|init]")
+        print("Usage: python db.py [check|init|cleanup]")
         sys.exit(1)
 
 

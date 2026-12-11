@@ -8,13 +8,13 @@
 <div class="dashboard-controls">
   <div class="filter-pills">
     <a class="filter-pill {% if state_filter == 'all' %}active{% endif %}"
-       href="{{ url_for('dashboard', state='all', sort=sort_by, q=query) }}">
+       href="{{ url_for('dashboard', state='all', empresa=empresa_filter, sort=sort_by, q=query) }}">
       <span>Todas</span>
       <span class="pill-count">{{ total_tasks }}</span>
     </a>
     {% for st in visual_states %}
       <a class="filter-pill state-{{ st.key }} {% if state_filter == st.key %}active{% endif %}"
-         href="{{ url_for('dashboard', state=st.key, sort=sort_by, q=query) }}">
+         href="{{ url_for('dashboard', state=st.key, empresa=empresa_filter, sort=sort_by, q=query) }}">
         <span>{{ st.label }}</span>
         <span class="pill-count">{{ state_counts[st.key] }}</span>
       </a>
@@ -26,6 +26,12 @@
       <input type="hidden" name="state" value="{{ state_filter }}">
       <input class="search-input" name="q" type="search" value="{{ query }}"
              placeholder="Buscar tareas..." aria-label="Buscar tareas">
+      <select class="empresa-select" name="empresa" aria-label="Filtrar por empresa" onchange="this.form.submit()">
+        <option value="all">Todas las empresas</option>
+        {% for emp in empresas %}
+          <option value="{{ emp.id }}" {% if empresa_filter == emp.id|string %}selected{% endif %}>{{ emp.name }}</option>
+        {% endfor %}
+      </select>
       <select class="sort-select" name="sort" aria-label="Ordenar por" onchange="this.form.submit()">
         <option value="state_asc" {% if sort_by == 'state_asc' %}selected{% endif %}>Estado ↑</option>
         <option value="state_desc" {% if sort_by == 'state_desc' %}selected{% endif %}>Estado ↓</option>
@@ -51,6 +57,7 @@
           <div>
             <div class="task-card-badges">
               <span class="badge state-badge state-{{ task.visual_key }}">{{ task.visual_label }}</span>
+              <span class="badge badge-empresa">{{ task.empresa_name or 'general' }}</span>
               {% if task.reviewed %}
                 <span class="badge badge-reviewed">revisado</span>
               {% else %}
@@ -72,7 +79,7 @@
   {% else %}
     <div class="board-empty">
       <p class="muted" style="margin:0;">No hay tareas para mostrar con los filtros actuales.</p>
-      {% if state_filter != 'all' or query %}
+      {% if state_filter != 'all' or empresa_filter != 'all' or query %}
         <a class="btn btn-sm" href="{{ url_for('dashboard') }}" style="margin-top:0.6rem;">Ver todas</a>
       {% endif %}
     </div>
@@ -92,6 +99,20 @@
       <input id="title" name="title" type="text" required placeholder="Ej: Lanzamiento de producto">
     </div>
     <div class="field">
+      <label for="new-empresa-select">Empresa</label>
+      <select id="new-empresa-select" name="empresa_id" required>
+        {% for emp in empresas %}
+          <option value="{{ emp.id }}">{{ emp.name }}</option>
+        {% endfor %}
+        <option value="__new__">+ Agregar nueva empresa...</option>
+      </select>
+    </div>
+    <div class="field new-empresa-wrap" id="new-empresa-wrap" hidden>
+      <label for="new-empresa-input">Nueva empresa</label>
+      <input id="new-empresa-input" name="new_empresa" type="text" placeholder="Ej: acme corp" disabled>
+      <span class="muted field-hint">Se procesa en minusculas para evitar duplicados.</span>
+    </div>
+    <div class="field">
       <label for="description">Descripcion / notas</label>
       <textarea id="description" name="description" placeholder="Detalles, copy, referencias..."></textarea>
     </div>
@@ -101,5 +122,32 @@
     </div>
   </form>
 </dialog>
+<script>
+(function () {
+  const select = document.getElementById("new-empresa-select");
+  const wrap = document.getElementById("new-empresa-wrap");
+  const input = document.getElementById("new-empresa-input");
+  if (!select || !wrap || !input) return;
+
+  function syncNewEmpresa(shouldFocus) {
+    if (select.options.length === 1 && select.options[0].value === "__new__") {
+      select.value = "__new__";
+    }
+    const isNew = select.value === "__new__";
+    wrap.hidden = !isNew;
+    input.disabled = !isNew;
+    input.required = isNew;
+    if (isNew) {
+      if (shouldFocus) input.focus();
+    } else {
+      input.value = "";
+    }
+  }
+
+  select.addEventListener("change", () => syncNewEmpresa(true));
+  window.addEventListener("pageshow", () => syncNewEmpresa(false));
+  syncNewEmpresa(false);
+})();
+</script>
 {% endif %}
 {% endblock %}
