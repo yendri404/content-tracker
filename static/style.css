@@ -102,22 +102,31 @@ code {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.65rem;
   font-weight: 700;
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   color: #ffffff;
   letter-spacing: -0.01em;
   text-shadow: 0 0 18px var(--accent-glow);
 }
 
-.brand::before {
-  content: "";
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px var(--accent), 0 0 18px var(--accent-glow);
+.brand-logo {
+  height: 22px;
+  width: auto;
+  display: block;
+  filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.2));
+}
+
+.brand-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(142, 161, 201, 0.35);
   flex-shrink: 0;
+}
+
+.brand-name {
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .nav-right {
@@ -243,6 +252,31 @@ dialog.modal::backdrop {
   max-width: 380px;
   margin: 3rem auto;
   border-top: 2px solid var(--accent);
+}
+
+.auth-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.auth-logo {
+  height: 30px;
+  width: auto;
+  display: block;
+  filter: drop-shadow(0 0 14px rgba(244, 63, 94, 0.24));
+}
+
+.auth-subtitle {
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 /* Form elements */
@@ -1123,6 +1157,10 @@ tbody tr:hover {
 @media (max-width: 640px) {
   .topbar {
     padding: 0.65rem 1rem;
+  }
+
+  .brand-logo {
+    height: 18px;
   }
 
   .container {

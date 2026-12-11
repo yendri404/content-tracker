@@ -895,11 +895,22 @@ class ContentTrackerTestCase(unittest.TestCase):
         for line in white_lines:
             self.assertTrue(line.startswith("color:"), f"Unexpected #ffffff usage: {line}")
 
-        # Verify templates render new UI hooks cleanly and show Zenda Tracker branding
+        with self.client.get("/static/logo.png") as r_logo:
+            self.assertEqual(r_logo.status_code, 200)
+            self.assertTrue(r_logo.data.startswith(b"\x89PNG\r\n\x1a\n"))
+
+        # Verify templates render new UI hooks cleanly and show Zenda Tracker + REC VZLA logo branding
         r_login = self.client.get("/login")
         self.assertEqual(r_login.status_code, 200)
         self.assertIn(b"Zenda Tracker", r_login.data)
         self.assertNotIn(b"Content Tracker", r_login.data)
+        self.assertIn(b"/static/logo.png", r_login.data)
+        self.assertIn(b'alt="REC VZLA"', r_login.data)
+
+        r_admin_login = self.client.get("/admin/login")
+        self.assertEqual(r_admin_login.status_code, 200)
+        self.assertIn(b"/static/logo.png", r_admin_login.data)
+        self.assertIn(b'alt="REC VZLA"', r_admin_login.data)
 
         self._admin_create_users()
         self._login("sup1", "pw1")
@@ -911,6 +922,8 @@ class ContentTrackerTestCase(unittest.TestCase):
         self.assertEqual(r_dash.status_code, 200)
         self.assertIn(b"Zenda Tracker", r_dash.data)
         self.assertNotIn(b"Content Tracker", r_dash.data)
+        self.assertIn(b"/static/logo.png", r_dash.data)
+        self.assertIn(b'alt="REC VZLA"', r_dash.data)
         dash_html = r_dash.data.decode("utf-8")
         self.assertIn('class="empresa-select"', dash_html)
         self.assertIn('class="badge badge-empresa"', dash_html)
