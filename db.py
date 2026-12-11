@@ -361,24 +361,34 @@ def _column_exists(conn, table: str, column: str) -> bool:
     return any(c["name"] == column for c in cols)
 
 
+def _add_column_if_missing(conn, table: str, column: str, definition: str) -> None:
+    if _column_exists(conn, table, column):
+        return
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    except sqlite3.DatabaseError as exc:
+        if "duplicate column name" not in str(exc).lower():
+            raise
+
+
 def init_db() -> None:
     """Create tables if they do not exist and apply lightweight migrations."""
     with get_connection() as conn:
         conn.executescript(";\n".join(SCHEMA_STATEMENTS) + ";")
 
         # Lightweight auto-migration for existing databases
-        if not _column_exists(conn, "task_items", "media_type"):
-            conn.execute(
-                "ALTER TABLE task_items ADD COLUMN media_type TEXT NOT NULL DEFAULT 'post'"
-            )
-        if not _column_exists(conn, "task_media", "item_id"):
-            conn.execute(
-                "ALTER TABLE task_media ADD COLUMN item_id INTEGER REFERENCES task_items(id) ON DELETE CASCADE"
-            )
-        if not _column_exists(conn, "tasks", "empresa_id"):
-            conn.execute(
-                "ALTER TABLE tasks ADD COLUMN empresa_id INTEGER REFERENCES empresas(id)"
-            )
+        _add_column_if_missing(
+            conn, "task_items", "media_type", "TEXT NOT NULL DEFAULT 'post'"
+        )
+        _add_column_if_missing(
+            conn,
+            "task_media",
+            "item_id",
+            "INTEGER REFERENCES task_items(id) ON DELETE CASCADE",
+        )
+        _add_column_if_missing(
+            conn, "tasks", "empresa_id", "INTEGER REFERENCES empresas(id)"
+        )
 
         conn.execute("INSERT OR IGNORE INTO empresas (name) VALUES ('general')")
         general_row = conn.execute(

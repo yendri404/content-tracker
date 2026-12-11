@@ -1082,6 +1082,37 @@ class TursoBackendTestCase(unittest.TestCase):
                 with db.get_connection() as conn:
                     conn.execute("INSERT INTO users (username) VALUES (?)", ("dup",))
 
+    def test_add_column_if_missing_handles_concurrent_duplicate_column(self):
+        class FakeConn:
+            def __init__(self, exc_to_raise):
+                self._exc = exc_to_raise
+
+            def execute(self, sql):
+                if sql.startswith("PRAGMA table_info"):
+                    return type("Cur", (), {"fetchall": staticmethod(lambda: [])})()
+                raise self._exc
+
+        db._add_column_if_missing(
+            FakeConn(sqlite3.OperationalError("duplicate column name: empresa_id")),
+            "tasks",
+            "empresa_id",
+            "INTEGER REFERENCES empresas(id)",
+        )
+        db._add_column_if_missing(
+            FakeConn(db.TursoDatabaseError("SQLITE_ERROR: duplicate column name: empresa_id")),
+            "tasks",
+            "empresa_id",
+            "INTEGER REFERENCES empresas(id)",
+        )
+
+        with self.assertRaises(db.TursoDatabaseError):
+            db._add_column_if_missing(
+                FakeConn(db.TursoDatabaseError("SQLITE_ERROR: syntax error")),
+                "tasks",
+                "empresa_id",
+                "INTEGER REFERENCES empresas(id)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
